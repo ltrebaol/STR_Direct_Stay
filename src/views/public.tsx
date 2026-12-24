@@ -1,5 +1,6 @@
 import { raw } from "hono/html";
 import { balanceDue, totalDue, type Booking, type Status } from "../bookings";
+import { WORDING, type MailPreference } from "../guests";
 import { P } from "../property";
 import type { Settings } from "../settings";
 import { longDate, money } from "../util";
@@ -8,8 +9,12 @@ import { MonthGrid, Page, type Cell, type Flash } from "./layout";
 export type Form = Record<string, string>;
 export interface Month { title: string; weeks: (Cell | null)[][] }
 
-export const Home = ({ s, months, open, form, error }: { s: Settings; months: Month[]; open: boolean; form: Form; error?: string }) => (
-  <Page title={`${P.name}, ${P.place}`} description={`${P.headline}. ${P.place}.`} hide={!open} script>
+const FINAL = "This is an estimate, not an offer. The final price is the one in the agreement, once you and the owner have both signed it.";
+const Captcha = ({ siteKey, action }: { siteKey?: string; action: string }) => siteKey ? <><div class="cf-turnstile check" data-sitekey={siteKey} data-action={action} data-size="flexible"></div>
+  <noscript><p class="note warn">Turn on JavaScript to send this form, or email us instead.</p></noscript></> : null;
+
+export const Home = ({ s, months, open, form, error, siteKey, join }: { s: Settings; months: Month[]; open: boolean; form: Form; error?: string; siteKey?: string; join: { form: Form; error?: string } }) => (
+  <Page title={`${P.name}, ${P.place}`} description={`${P.headline}. ${P.place}.`} hide={!open} script captcha={Boolean(siteKey)}>
     <header class="wrap top"><strong>{P.name}</strong><a class="btn" href="#dates">See open dates</a></header>
     {P.hero ? <img class="hero" src={`/photos/${P.hero}`} alt={`${P.name}, ${P.place}`} /> : <div class="nohero"></div>}
     <main>
@@ -33,14 +38,22 @@ export const Home = ({ s, months, open, form, error }: { s: Settings; months: Mo
             <div class="row"><label>Adults<input type="number" name="adults" min="1" max={s.max_overnight} value={form.adults ?? "2"} required /></label><label>Children<input type="number" name="children" min="0" max={s.max_overnight} value={form.children ?? "0"} required /></label></div>
             <label>Pets, if any<input name="pets" value={form.pets} maxlength={200} /></label>
             <label>Anything we should know<textarea name="message" maxlength={3000}>{form.message}</textarea></label>
-            <label class="tick"><input type="checkbox" name="marketing_ok" value="1" checked={form.marketing_ok === "1"} />Email me now and then about open dates and returning guest offers</label>
+            <label class="tick"><input type="checkbox" name="marketing_ok" value="1" checked={form.marketing_ok === "1"} />{WORDING.booking}</label>
             <div class="trap" aria-hidden="true"><label>Website<input name="website" tabindex={-1} autocomplete="off" /></label></div>
-            <button disabled={!open}>Send request</button>
+            {open && <Captcha siteKey={siteKey} action="request" />}<button disabled={!open}>Send request</button>
           </form>
-          <aside><div class="bill" id="bill" aria-live="polite">Pick your dates to see the price.</div>
-            <p class="after">Sending a request costs nothing. We reply with an agreement to sign, and a {s.deposit_percent}% deposit confirms the dates.</p>
+          <aside><h3>Price estimate</h3><div class="bill" id="bill" aria-live="polite">Pick your dates to see an estimate.</div>
+            <p class="after">{FINAL}</p>
+            <p>Sending a request costs nothing. We reply with an agreement to sign, and a {s.deposit_percent}% deposit confirms the dates.</p>
             <ul>{P.rules.map((r) => <li>{r}</li>)}</ul></aside>
         </div></div></section>
+      <section class="dates" id="join"><div class="wrap"><h2>Join our mailing list</h2><p>Hear about open dates and offers now and then. We'll email you a link to confirm.</p>
+        {join.error && <p class="note bad" role="alert">{join.error}</p>}
+        <form class="narrow" method="post" action="/join#join">
+          <label>Name<input name="name" value={join.form.name} autocomplete="name" maxlength={120} required /></label><label>Email<input type="email" name="email" value={join.form.email} autocomplete="email" maxlength={200} required /></label>
+          <label class="tick"><input type="checkbox" name="agree" value="1" required />{WORDING.list}</label>
+          <div class="trap" aria-hidden="true"><label>Website<input name="website" tabindex={-1} autocomplete="off" /></label></div>
+          <Captcha siteKey={siteKey} action="join" /><button>Join the list</button></form></div></section>
     </main>
     <Foot s={s} />
   </Page>
@@ -52,11 +65,18 @@ const Foot = ({ s }: { s: Settings }) => (
     {s.license_number && <><br />{P.license_label}: {s.license_number}</>}</div></footer>
 );
 
+export const MailPage = ({ s, m, flash }: { s: Settings; m: MailPreference; flash: Flash }) => (
+  <Page hide title={`Emails from ${P.name}`}><header class="wrap top"><strong>{P.name}</strong></header>
+    <main class="wrap"><section><h1>{m.on ? "Emails about open dates" : "Join our mailing list"}</h1>{flash && <p class="note" role="status">{flash.text}</p>}
+      <form method="post"><p>{m.on ? <>We may email {m.email} about open dates and offers. You can stop here. We'll still write to you about a stay you've booked.</> : <>{m.email} isn't on our mailing list. {WORDING.list}</>}</p>
+        <button name="on" value={m.on ? "0" : "1"}>{m.on ? "Stop these emails" : "Yes, email me"}</button></form></section></main><Foot s={s} /></Page>
+);
+
 const HEAD: Record<Status, string> = { requested: "We have your request", approved: "Your dates are held", signed: "Thank you for signing", confirmed: "Your stay is confirmed", declined: "We can't host these dates", cancelled: "This booking is cancelled", expired: "The hold on these dates ended" };
 
 function next(s: Settings, b: Booking, paid: number): string {
   const left = totalDue(b) - paid;
-  if (b.status === "requested") return "Keep this page's link. We'll answer soon, and nothing is owed yet. Your dates aren't held until we reply.";
+  if (b.status === "requested") return "Keep this page's link. We'll answer soon, and nothing is owed yet. The price below is an estimate. Your dates aren't held until we reply.";
   if (b.status === "approved") return `Held until ${longDate(b.hold_expires!)}. Read the agreement, sign at the bottom, then send the ${money(b.deposit_cents)} deposit.`;
   if (b.status === "signed") return paid < b.deposit_cents ? `Next, please send the ${money(b.deposit_cents)} deposit. ${s.payment_instructions}` : "We have your deposit and will confirm once we've countersigned.";
   if (b.status === "confirmed") return left > 0 ? `The remaining ${money(left)} is due by ${longDate(balanceDue(s, b))}. ${s.payment_instructions}` : "You're paid in full.";
@@ -70,9 +90,10 @@ export const Stay = ({ s, b, paid, agreement, sha, flash, error, form }: { s: Se
       {flash && <p class="note" role="status">{flash.text}</p>}{error && <p class="note bad" role="alert">{error}</p>}
       <p>{next(s, b, paid)}</p>
       <div class="bill narrow"><dl><dt>Arrive</dt><dd>{longDate(b.arrival)}, {P.checkin}</dd><dt>Leave</dt><dd>{longDate(b.departure)}, {P.checkout}</dd><dt>Guests</dt><dd>{b.adults + b.children}</dd>
-        <dt>Rent, tax included</dt><dd>{money(b.rent_cents)}</dd><dt>Cleaning</dt><dd>{money(b.cleaning_cents)}</dd>
+        <dt>{b.owner_signed_at ? "Rent" : b.agreement_html || b.status === "approved" ? "Rent in the agreement" : "Estimated rent"}, tax included</dt><dd>{money(b.rent_cents)}</dd><dt>Cleaning</dt><dd>{money(b.cleaning_cents)}</dd>
         {b.security_cents > 0 && <><dt>Refundable security deposit</dt><dd>{money(b.security_cents)}</dd></>}
-        <dt class="sum">Total</dt><dd class="sum">{money(totalDue(b))}</dd>{paid > 0 && <><dt>Received</dt><dd>{money(paid)}</dd></>}</dl></div>
+        <dt class="sum">{b.owner_signed_at || agreement ? "Total" : "Estimated total"}</dt><dd class="sum">{money(totalDue(b))}</dd>{paid > 0 && <><dt>Received</dt><dd>{money(paid)}</dd></>}</dl></div>
+      {!b.owner_signed_at && <p class="after">{agreement ? "The price is final once you and the owner have both signed the agreement." : FINAL}</p>}
       {agreement && <section><h2>Rental agreement</h2><div class="agreement scroll">{raw(agreement)}
         {b.signed_at && <><h2>Registered overnight guests</h2><p>{b.registered_guests.split("\n").map((g) => <>{g}<br /></>)}</p>
           <h2>Signatures</h2><p>Guest: {b.signed_name}, signed electronically {longDate(b.signed_at)}<br />

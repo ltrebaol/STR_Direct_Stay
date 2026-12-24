@@ -10,16 +10,16 @@
   let asked = 0;
   const price = async () => {
     paint();
-    if (!a.value || !d.value) { bill.textContent = 'Pick your dates to see the price.'; return; }
+    if (!a.value || !d.value) { bill.textContent = 'Pick your dates to see an estimate.'; return; }
     const n = ++asked;
     let q;
     try { q = await (await fetch('/quote?' + new URLSearchParams({arrival: a.value, departure: d.value}))).json(); }
-    catch { q = {error: "The price didn't load. You can still send your request."}; }
+    catch { q = {error: "The estimate didn't load. You can still send your request."}; }
     if (n !== asked) return;
     bill.textContent = '';
     if (q.error) { bill.textContent = q.error; return; }
     const dl = document.createElement('dl');
-    [[`Rent, ${q.nights} nights`, q.rent], ['Cleaning', q.cleaning], ['Total, tax included', q.total]].forEach(([k, v], i) => {
+    [[`Rent, ${q.nights} nights`, q.rent], ['Cleaning', q.cleaning], ['Estimated total, tax included', q.total]].forEach(([k, v], i) => {
       for (const [tag, text] of [['dt', k], ['dd', v]]) {
         const el = document.createElement(tag); el.textContent = text; if (i === 2) el.className = 'sum'; dl.append(el);
       }

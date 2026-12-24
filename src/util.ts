@@ -7,6 +7,8 @@ export interface Env {
   GMAIL_APP_PASSWORD?: string;
   SEND_EMAIL?: string;
   READ_VRBO_MESSAGES?: string;
+  TURNSTILE_SITE_KEY?: string;
+  TURNSTILE_SECRET_KEY?: string;
   /** Tests only: "host:port" of a plain-text mail server. */
   TEST_MAIL_SERVER?: string;
 }

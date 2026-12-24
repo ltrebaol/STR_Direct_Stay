@@ -1,12 +1,19 @@
 /** The guest list: past stays, notes and the do-not-rent mark. Only the owner sees it. */
 import type { Booking } from "./bookings";
-import { cents, daysBetween, isDay, now, Problem, type Day } from "./util";
+import { P } from "./property";
+import { cents, daysBetween, inHours, isDay, now, Problem, token, type Day } from "./util";
 
 export const MARKETING = { unknown: "Not asked", yes: "Said yes", opted_out: "Opted out" } as const;
 export interface Guest {
   id: number; name: string; email: string; phone: string; other_emails: string; notes: string; marketing: keyof typeof MARKETING;
-  do_not_rent: number; do_not_rent_reason: string; do_not_rent_at: string | null; created_at: string;
+  do_not_rent: number; do_not_rent_reason: string; do_not_rent_at: string | null; created_at: string; mail_token: string;
 }
+/** What people agree to, word for word. It is stored with each yes. */
+export const WORDING = {
+  booking: "Email me now and then about open dates and returning guest offers",
+  list: `Yes, email me now and then about open dates and offers at ${P.name}. I can stop at any time.`,
+};
+export interface Consent { at: string; marketing: Guest["marketing"]; how: string; wording: string }
 export interface PastStay { source: string; arrival: Day; departure: Day; reservation_id: string; cents: number | null; notes: string }
 type Contact = Pick<Guest, "name" | "email" | "phone"> & { other_emails?: string };
 
@@ -61,15 +68,61 @@ export async function attach(db: D1Database, b: Booking): Promise<void> {
   id ??= (await db.prepare("INSERT INTO guests(name,email,phone,created_at) VALUES (?,?,?,?) RETURNING id").bind(b.name, b.email, b.phone, now()).first<number>("id"))!;
   await db.batch([
     db.prepare("UPDATE bookings SET guest_id=? WHERE id=?").bind(id, b.id),
-    db.prepare("UPDATE guests SET email=CASE email WHEN '' THEN ?1 ELSE email END, phone=CASE phone WHEN '' THEN ?2 ELSE phone END, marketing=CASE WHEN ?3 AND marketing='unknown' THEN 'yes' ELSE marketing END WHERE id=?4")
-      .bind(b.email, b.phone, b.marketing_ok, id)]);
+    db.prepare("UPDATE guests SET email=CASE email WHEN '' THEN ?1 ELSE email END, phone=CASE phone WHEN '' THEN ?2 ELSE phone END WHERE id=?3").bind(b.email, b.phone, id)]);
+  if (b.marketing_ok && (await db.prepare("SELECT marketing FROM guests WHERE id=?").bind(id).first("marketing")) === "unknown")
+    await setMarketing(db, id, "yes", "Ticked the box when asking to book", WORDING.booking, b.created_at);
+}
+
+// ---------- marketing emails: who said yes, and when ----------
+
+export async function setMarketing(db: D1Database, id: number, to: Guest["marketing"], how: string, wording = "", at = now()): Promise<void> {
+  await db.batch([
+    db.prepare("UPDATE guests SET marketing=? WHERE id=?").bind(to, id),
+    db.prepare("INSERT INTO consents(guest_id,at,marketing,how,wording) VALUES (?,?,?,?,?)").bind(id, at, to, how, wording)]);
+}
+
+/** Someone filled in the mailing list form. Nothing counts until they press the button in the email. */
+export async function signUp(db: D1Database, name: string, email: string): Promise<string> {
+  const t = token();
+  await db.prepare("INSERT INTO signups(token,name,email,wording,at) VALUES (?,?,?,?,?)").bind(t, name, email, WORDING.list, now()).run();
+  return t;
+}
+export const dropOldSignUps = (db: D1Database) => db.prepare("DELETE FROM signups WHERE at < ?").bind(inHours(-24 * 30)).run();
+
+export interface MailPreference { email: string; on: boolean; token: string }
+export async function mailPreference(db: D1Database, t: string): Promise<MailPreference | null> {
+  if (t.length < 20) return null;
+  const s = await db.prepare("SELECT email FROM signups WHERE token=?").bind(t).first<{ email: string }>();
+  if (s) return { email: s.email, on: false, token: t };
+  const g = await db.prepare("SELECT email, marketing FROM guests WHERE mail_token=?").bind(t).first<Guest>();
+  return g ? { email: g.email, on: g.marketing !== "opted_out", token: t } : null;
+}
+
+/** Acts on the button behind a guest's private link. Returns the token of their lasting link. */
+export async function choose(db: D1Database, t: string, on: boolean): Promise<string> {
+  const s = await db.prepare("DELETE FROM signups WHERE token=? RETURNING *").bind(t).first<{ name: string; email: string; wording: string; at: string }>();
+  if (s) {
+    if (!on) return t;
+    const { results } = await db.prepare("SELECT * FROM guests").all<Guest>(), mine = s.email.toLowerCase();
+    const known = results.find((g) => g.email.toLowerCase() === mine) ?? results.find((g) => emailsOf(g).includes(mine));
+    const id = known?.id ?? (await db.prepare("INSERT INTO guests(name,email,mail_token,created_at) VALUES (?,?,?,?) RETURNING id").bind(s.name, s.email, t, now()).first<number>("id"))!;
+    await setMarketing(db, id, "yes", `Joined on the website on ${s.at.slice(0, 10)}, then confirmed by email`, s.wording);
+    if (known) await db.prepare("UPDATE guests SET mail_token=? WHERE id=? AND mail_token=''").bind(t, id).run();
+    return known?.mail_token || t;
+  }
+  const { results } = await db.prepare("SELECT * FROM guests").all<Guest>(), me = results.find((g) => g.mail_token === t);
+  if (!me) throw new Problem("This link doesn't work any more.");
+  // A no covers every record that shares the address.
+  const same = on ? [me] : results.filter((g) => g === me || emailsOf(g).some((e) => emailsOf(me).includes(e)));
+  for (const g of same) await setMarketing(db, g.id, on ? "yes" : "opted_out", "Used their private link", on ? WORDING.list : "");
+  return t;
 }
 
 // ---------- reading and changing the list ----------
 
-export const SHOW = { all: "Everyone", mail: "Can be emailed", blocked: "Do not rent" } as const;
+export const SHOW = { all: "Everyone", yes: "Said yes to emails", mail: "Haven't said no to emails", blocked: "Do not rent" } as const;
 export type Show = keyof typeof SHOW;
-const WHERE: Record<Show, string> = { all: "1", mail: "do_not_rent=0 AND marketing<>'opted_out' AND email<>''", blocked: "do_not_rent=1" };
+const WHERE: Record<Show, string> = { all: "1", yes: "do_not_rent=0 AND marketing='yes' AND email<>''", mail: "do_not_rent=0 AND marketing<>'opted_out' AND email<>''", blocked: "do_not_rent=1" };
 export interface GuestRow extends Guest { stays: number; last: Day | null; through: string | null }
 
 export async function list(db: D1Database, show: Show, q = "", most = 500): Promise<GuestRow[]> {
@@ -81,7 +134,7 @@ export async function list(db: D1Database, show: Show, q = "", most = 500): Prom
     .bind(like, most).all<GuestRow>()).results;
 }
 
-export function clean(f: Record<string, string>): Omit<Guest, "id" | "created_at" | "do_not_rent" | "do_not_rent_reason" | "do_not_rent_at"> {
+export function clean(f: Record<string, string>): Omit<Guest, "id" | "created_at" | "mail_token" | "do_not_rent" | "do_not_rent_reason" | "do_not_rent_at"> {
   const name = oneLine(f.name, 120), email = (f.email ?? "").trim(), others = emailsOf({ email: "", other_emails: f.other_emails });
   if (!name) throw new Problem("Enter a name.");
   for (const e of [email, ...others]) if (e && !isEmail(e)) throw new Problem(`This email address doesn't look right: ${e.slice(0, 80)}.`);
@@ -90,9 +143,11 @@ export function clean(f: Record<string, string>): Omit<Guest, "id" | "created_at
 }
 
 export async function save(db: D1Database, id: number | null, f: Record<string, string>): Promise<number> {
-  const g = clean(f), v = [g.name, g.email, g.phone, g.other_emails, g.notes, g.marketing];
-  if (id) { await db.prepare("UPDATE guests SET name=?,email=?,phone=?,other_emails=?,notes=?,marketing=? WHERE id=?").bind(...v, id).run(); return id; }
-  return (await db.prepare("INSERT INTO guests(name,email,phone,other_emails,notes,marketing,created_at) VALUES (?,?,?,?,?,?,?) RETURNING id").bind(...v, now()).first<number>("id"))!;
+  const g = clean(f), v = [g.name, g.email, g.phone, g.other_emails, g.notes], before = id ? await db.prepare("SELECT marketing FROM guests WHERE id=?").bind(id).first<string>("marketing") : "unknown";
+  if (id) await db.prepare("UPDATE guests SET name=?,email=?,phone=?,other_emails=?,notes=? WHERE id=?").bind(...v, id).run();
+  else id = (await db.prepare("INSERT INTO guests(name,email,phone,other_emails,notes,created_at) VALUES (?,?,?,?,?,?) RETURNING id").bind(...v, now()).first<number>("id"))!;
+  if (g.marketing !== before) await setMarketing(db, id, g.marketing, "Set by the owner");
+  return id;
 }
 
 export async function setDoNotRent(db: D1Database, id: number, on: boolean, reason = ""): Promise<void> {
@@ -102,7 +157,7 @@ export async function setDoNotRent(db: D1Database, id: number, on: boolean, reas
 
 export async function remove(db: D1Database, id: number): Promise<void> {
   if (await db.prepare("SELECT 1 x FROM bookings WHERE guest_id=? LIMIT 1").bind(id).first()) throw new Problem("This guest has a booking here, so they stay on the list.");
-  await db.batch([db.prepare("DELETE FROM stays WHERE guest_id=?").bind(id), db.prepare("DELETE FROM guests WHERE id=?").bind(id)]);
+  await db.batch([db.prepare("DELETE FROM stays WHERE guest_id=?").bind(id), db.prepare("DELETE FROM consents WHERE guest_id=?").bind(id), db.prepare("DELETE FROM guests WHERE id=?").bind(id)]);
 }
 
 // ---------- CSV ----------
@@ -166,7 +221,7 @@ export async function importCsv(db: D1Database, text: string): Promise<Imported>
       }
       let g = people.find(c);
       if (!g) {
-        g = { ...c, id: next++, do_not_rent: 0, do_not_rent_reason: "", do_not_rent_at: null, created_at: now(), fresh: true };
+        g = { ...c, id: next++, do_not_rent: 0, do_not_rent_reason: "", do_not_rent_at: null, created_at: now(), mail_token: "", fresh: true };
         all.push(g); out.guests++;
       } else {
         const others = [...new Set([...emailsOf({ email: "", other_emails: g.other_emails }), ...emailsOf(c)])].filter((e) => e !== (g!.email || c.email).toLowerCase()).join("; ");
@@ -204,7 +259,9 @@ export async function exportCsv(db: D1Database): Promise<string> {
   return csv([[...COLUMNS, "do_not_rent", "do_not_rent_reason", "guest_notes"], ...results.map((g) => [g.name, g.email, g.phone, g.other_emails, g.marketing === "opted_out" ? "yes" : "",
     g.source, g.arrival, g.departure, g.reservation_id, g.cents === null ? "" : (g.cents / 100).toFixed(2), g.source ? g.stay_notes : g.notes, g.do_not_rent ? "yes" : "", g.do_not_rent_reason, g.notes])]);
 }
-/** People who may be emailed: not marked do-not-rent, and haven't opted out. */
-export async function mailingCsv(db: D1Database): Promise<string> {
-  return csv([["name", "email", "last_stay", "stays", "booked_through"], ...(await list(db, "mail", "", 100_000)).map((g) => [g.name, g.email, g.last, g.stays, g.through])]);
+/** People who haven't said no and aren't marked do-not-rent, with a private link each can use to stop. */
+export async function mailingCsv(db: D1Database, site: string): Promise<string> {
+  await db.prepare("UPDATE guests SET mail_token=lower(hex(randomblob(20))) WHERE mail_token=''").run();
+  return csv([["name", "email", "said_yes", "last_stay", "stays", "booked_through", "stop_link"],
+    ...(await list(db, "mail", "", 100_000)).map((g) => [g.name, g.email, g.marketing === "yes" ? "yes" : "", g.last, g.stays, g.through, `${site}/mail/${g.mail_token}`])]);
 }

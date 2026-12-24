@@ -1,5 +1,5 @@
 /** Runs the built Worker in Cloudflare's own runtime, with stand-ins for Airbnb, VRBO and Gmail. */
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 
@@ -61,7 +61,7 @@ export async function start(env: Record<string, string> = {}) {
     outboundService: (r: { url: string }) => { const f = feeds[r.url]; return new Response(typeof f === "string" ? f : "no", { status: typeof f === "string" ? 200 : f ?? 404 }) as never; },
   }));
   const db = await mf.getD1Database("DB");
-  for (const q of readFileSync("migrations/0001_start.sql", "utf8").replace(/^--.*$/gm, "").split(";")) if (q.trim()) await db.prepare(q).run();
+  for (const f of readdirSync("migrations").sort()) for (const q of readFileSync(`migrations/${f}`, "utf8").replace(/^--.*$/gm, "").split(";")) if (q.trim()) await db.prepare(q).run();
   const setup = { owner_name: "Olive Owner", contact_email: "o@example.com", payment_instructions: "Mail a check.", tax_rate_percent: "8.5", max_overnight: "8", airbnb_url: FEEDS.airbnb, vrbo_url: FEEDS.vrbo };
   const set = (o: Record<string, string>) => db.batch(Object.entries(o).map(([k, v]) => db.prepare("INSERT INTO settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(k, v)));
   await set(setup);

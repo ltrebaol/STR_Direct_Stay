@@ -15,7 +15,7 @@ export type Tab = (typeof TABS)[number][0];
 export const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 export const Act = (p: { to: string; cls?: string; children?: Child }) => <form method="post" action={p.to}><button class={p.cls}>{p.children}</button></form>;
 
-export const Page = (p: { title?: string; hide?: boolean; description?: string; script?: boolean; cls?: string; children?: Child }) => (
+export const Page = (p: { title?: string; hide?: boolean; description?: string; script?: boolean; captcha?: boolean; cls?: string; children?: Child }) => (
   <html lang="en">
     <head>
       <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -24,6 +24,7 @@ export const Page = (p: { title?: string; hide?: boolean; description?: string; 
       {p.hide && <meta name="robots" content="noindex" />}
       <link rel="stylesheet" href="/site.css" /><link rel="stylesheet" href="/theme.css" />
       {p.script && <script src="/site.js" defer></script>}
+      {p.captcha && <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>}
     </head>
     <body class={p.cls}>{p.children}</body>
   </html>

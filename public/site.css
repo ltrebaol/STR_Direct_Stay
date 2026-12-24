@@ -50,3 +50,5 @@ code{overflow-wrap:anywhere;font-size:.88rem}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 .gap{margin-top:1.4em}.narrow{max-width:460px}.after{margin-top:18px}.dates{margin-top:56px}
 .line-up{align-self:end;margin-bottom:14px}
+.check{margin:0 0 14px;min-height:65px}
+#join{margin-bottom:-56px}

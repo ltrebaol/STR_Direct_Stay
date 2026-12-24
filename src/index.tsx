@@ -5,6 +5,7 @@ import { HTTPException } from "hono/http-exception";
 import type { Child } from "hono/jsx";
 import * as book from "./bookings";
 import { CHANNELS, conflicts, exportIcs, isFree, LABEL, occupied, snapshot, syncAll, taken, type Channel, type Snapshot } from "./calendar";
+import { captchaOn, captchaTesting, checkHuman } from "./captcha";
 import * as crm from "./guests";
 import * as mail from "./mail";
 import { NEEDS_YOU } from "./mail/sort";
@@ -14,7 +15,7 @@ import { addDays, cents, day, daysBetween, inHours, longDate, money, now, Proble
 import { Login, Notice, type Cell, type Flash } from "./views/layout";
 import * as own from "./views/owner";
 import { GuestPage, Guests, ImportPage, NewBooking } from "./views/guests";
-import { Home, Stay, type Form, type Month } from "./views/public";
+import { Home, MailPage, Stay, type Form, type Month } from "./views/public";
 
 type C = Context<{ Bindings: Env }>;
 const app = new Hono<{ Bindings: Env }>();
@@ -31,7 +32,7 @@ app.use(async (c, next) => {
   // Forms only work from our own pages.
   if (c.req.method !== "GET" && c.req.method !== "HEAD" && c.req.header("Origin") !== origin(c)) throw new HTTPException(403, { message: "This form has to be sent from our own page. Go back, reload it and try again." });
   await next();
-  c.header("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+  c.header("Content-Security-Policy", "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
   c.header("X-Content-Type-Options", "nosniff");
   c.header("Referrer-Policy", "same-origin"); // guest links carry a secret token
   c.header("Cache-Control", "no-store");
@@ -84,9 +85,9 @@ function monthGrids(snap: Snapshot, count = 12): Month[] {
   return out;
 }
 
-async function home(c: C, form: Form, error?: string) {
+async function home(c: C, form: Form, error?: string, join: { form: Form; error?: string } = { form: {} }) {
   const [s, snap] = await Promise.all([loadSettings(c.env.DB), snapshot(c.env.DB)]);
-  return html(c, <Home s={s} months={monthGrids(snap)} open={!missing(s).length} form={form} error={error} />, error ? 400 : 200);
+  return html(c, <Home s={s} months={monthGrids(snap)} open={!missing(s).length} form={form} error={error} join={join} siteKey={captchaOn(c.env) ? c.env.TURNSTILE_SITE_KEY : undefined} />, error || join.error ? 400 : 200);
 }
 app.get("/", (c) => home(c, { arrival: c.req.query("arrival") ?? "", departure: c.req.query("departure") ?? "" }));
 
@@ -121,6 +122,7 @@ app.post("/request", async (c) => {
     if (missing(s).length || f.website) throw new Problem("Online requests aren't open yet. Please email us instead."); // 'website' is hidden; only bots fill it in
     const ask = readAsk(f);
     await limit(c.env.DB, `request:${ip(c)}`, 5, 1);
+    await checkHuman(c.env, f["cf-turnstile-response"], ip(c));
     const b = await book.request(c.env.DB, s, ask);
     await tellOwner(c, `Booking request: ${b.name}, ${b.arrival} to ${b.departure}`,
       `${b.name} asked for ${longDate(b.arrival)} to ${longDate(b.departure)}.\n\nAnswer it here: ${origin(c)}/owner/bookings/${b.id}`, b.id);
@@ -129,6 +131,42 @@ app.post("/request", async (c) => {
     if (e instanceof Problem) return home(c, f, e.message);
     throw e;
   }
+});
+
+app.post("/join", async (c) => {
+  const f = await fields(c), db = c.env.DB, name = crm.oneLine(f.name, 120), email = (f.email ?? "").trim();
+  try {
+    if (f.website) throw new Problem("That didn't work. Please email us instead.");
+    if (!name) throw new Problem("Enter your name.");
+    if (!crm.isEmail(email)) throw new Problem("Check the email address.");
+    if (!f.agree) throw new Problem("Tick the box to say yes to our emails.");
+    await limit(db, `join:${ip(c)}`, 5, 1);
+    await checkHuman(c.env, f["cf-turnstile-response"], ip(c));
+  } catch (e) {
+    if (e instanceof Problem) return home(c, {}, undefined, { form: f, error: e.message });
+    throw e;
+  }
+  // The answer is the same whether or not we know the address. Two emails a day at most, so nobody can flood someone else.
+  const sent = await limit(db, `join:${email.toLowerCase()}`, 2, 24).then(() => true, (e) => { if (e instanceof HTTPException) return false; throw e; });
+  if (sent) {
+    const link = `${origin(c)}/mail/${await crm.signUp(db, name, email)}`;
+    // The name isn't repeated here, because anyone can type anything into the form.
+    await mail.queue(c.env, { to: email, subject: `Confirm your place on the ${P.name} mailing list`,
+      body: `Someone, hopefully you, asked for occasional emails about open dates and offers at ${P.name}.\n\nTo confirm, open this page and press the button:\n${link}\n\nIf it wasn't you, ignore this message and you won't hear from us again.` });
+  }
+  return html(c, <Notice title="Nearly done" text="Look for an email from us with a link to confirm. You're not on the list until you do." />);
+});
+
+app.get("/mail/:token", async (c) => {
+  const m = await crm.mailPreference(c.env.DB, c.req.param("token"));
+  return m ? html(c, <MailPage s={await loadSettings(c.env.DB)} m={m} flash={takeFlash(c)} />) : c.notFound();
+});
+app.post("/mail/:token", async (c) => {
+  const t = c.req.param("token"), on = (await fields(c)).on === "1";
+  if (!(await crm.mailPreference(c.env.DB, t))) return c.notFound();
+  const next = await crm.choose(c.env.DB, t, on);
+  flash(c, on ? "You're on the list. Thank you." : "Done. We won't send you any more offers.");
+  return c.redirect(`/mail/${next}`, 303);
 });
 
 async function byToken(c: C): Promise<book.Booking> {
@@ -192,7 +230,7 @@ app.get("/owner", async (c) => {
     return { start, end, kind, label: ns.get(start)!, link: kind === "direct" ? `/owner/bookings/${id}` : undefined };
   })).sort((a, b) => a.start.localeCompare(b.start)).slice(0, 20);
   const n = count!.results[0] as { emails: number; waiting: number };
-  return html(c, <own.Dashboard flash={takeFlash(c)} missing={missing(s)} clashes={conflicts(snap).map((x) => ({ ...x, who: x.sources.map(name).join(" and ") }))} feeds={feeds(c, s, snap)} todo={todo!.results as book.Booking[]} emails={n.emails} waiting={n.waiting} stays={stays} />);
+  return html(c, <own.Dashboard flash={takeFlash(c)} missing={missing(s)} clashes={conflicts(snap).map((x) => ({ ...x, who: x.sources.map(name).join(" and ") }))} feeds={feeds(c, s, snap)} todo={todo!.results as book.Booking[]} captcha={!captchaOn(c.env) ? "off" : captchaTesting(c.env) ? "testing" : "on"} emails={n.emails} waiting={n.waiting} stays={stays} />);
 });
 
 app.get("/owner/bookings", async (c) => {
@@ -239,7 +277,7 @@ async function writeGuest(c: C, s: Settings, bid: number, kind: "approved" | "co
   const b = await book.getBooking(c.env.DB, bid), link = `${origin(c)}/stay/${b.token}`, when = `${longDate(b.arrival)} to ${longDate(b.departure)}`, total = book.totalDue(b);
   const left = total - (await book.paid(c.env.DB, bid));
   const [subject, text] = {
-    approved: ["your dates are held", `${when} is held for you until ${longDate(b.hold_expires ?? now())}.\n\nTo confirm, please read and sign the agreement here:\n${link}\n\nThen send the reservation deposit of ${money(b.deposit_cents)}. ${s.payment_instructions}\n\nThe total for the stay is ${money(total)}.`],
+    approved: ["your dates are held", `${when} is held for you until ${longDate(b.hold_expires ?? now())}.\n\nTo confirm, please read and sign the agreement here:\n${link}\n\nThen send the reservation deposit of ${money(b.deposit_cents)}. ${s.payment_instructions}\n\nThe total in the agreement is ${money(total)}. It's final once we've both signed.`],
     confirmed: ["your booking is confirmed", `${when} is confirmed.\n\n${left > 0 ? `The remaining ${money(left)} is due by ${longDate(book.balanceDue(s, b))}. ${s.payment_instructions}` : "Your stay is paid in full."}\n\nYour booking and signed agreement:\n${link}`],
     declined: ["your request", `Thank you for asking about ${when}. I'm sorry, we can't host you on those dates.`],
     cancelled: ["booking cancelled", `Your booking for ${when} is cancelled. We'll be in touch about any refund due.`],
@@ -288,7 +326,7 @@ app.get("/owner/guests", async (c) => {
 });
 const download = (c: C, name: string, text: string) => c.body("\uFEFF" + text, 200, { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${name}"` });
 app.get("/owner/guests/export.csv", async (c) => download(c, "guests.csv", await crm.exportCsv(c.env.DB)));
-app.get("/owner/guests/mailing.csv", async (c) => download(c, "mailing-list.csv", await crm.mailingCsv(c.env.DB)));
+app.get("/owner/guests/mailing.csv", async (c) => download(c, "mailing-list.csv", await crm.mailingCsv(c.env.DB, origin(c))));
 app.get("/owner/guests/import", (c) => html(c, <ImportPage />));
 app.post("/owner/guests/import", async (c) => {
   try {
@@ -302,11 +340,12 @@ app.post("/owner/guests/import", async (c) => {
   }
 });
 async function guestPage(c: C, n: number | null, error?: string, form?: Form) {
-  if (!n) return html(c, <GuestPage flash={null} g={null} stays={[]} bookings={[]} error={error} form={form} />, error ? 400 : 200);
-  const [g, stays, bookings] = await c.env.DB.batch([c.env.DB.prepare("SELECT * FROM guests WHERE id=?").bind(n),
-    c.env.DB.prepare("SELECT * FROM stays WHERE guest_id=? ORDER BY arrival DESC").bind(n), c.env.DB.prepare("SELECT * FROM bookings WHERE guest_id=? ORDER BY arrival DESC").bind(n)]);
+  if (!n) return html(c, <GuestPage flash={null} g={null} stays={[]} bookings={[]} consents={[]} error={error} form={form} />, error ? 400 : 200);
+  const [g, stays, bookings, consents] = await c.env.DB.batch([c.env.DB.prepare("SELECT * FROM guests WHERE id=?").bind(n),
+    c.env.DB.prepare("SELECT * FROM stays WHERE guest_id=? ORDER BY arrival DESC").bind(n), c.env.DB.prepare("SELECT * FROM bookings WHERE guest_id=? ORDER BY arrival DESC").bind(n),
+    c.env.DB.prepare("SELECT * FROM consents WHERE guest_id=? ORDER BY id DESC").bind(n)]);
   if (!g!.results.length) throw new HTTPException(404, { message: "Guest not found." });
-  return html(c, <GuestPage flash={takeFlash(c)} g={g!.results[0] as crm.Guest} stays={stays!.results as unknown as crm.PastStay[]} bookings={bookings!.results as book.Booking[]} error={error} form={form} />, error ? 400 : 200);
+  return html(c, <GuestPage flash={takeFlash(c)} g={g!.results[0] as crm.Guest} stays={stays!.results as unknown as crm.PastStay[]} bookings={bookings!.results as book.Booking[]} consents={consents!.results as unknown as crm.Consent[]} error={error} form={form} />, error ? 400 : 200);
 }
 app.get("/owner/guests/new", (c) => guestPage(c, null));
 app.get("/owner/guests/:id", (c) => guestPage(c, id(c)));
@@ -416,6 +455,7 @@ async function scheduled(env: Env) {
   await step("Calendars", async () => syncAll(env.DB, await loadSettings(env.DB)));
   await step("Holds", () => book.expireHolds(env.DB));
   await step("Attempts", () => env.DB.prepare("DELETE FROM attempts WHERE at < ?").bind(inHours(-24)).run());
+  await step("Sign-ups", () => crm.dropOldSignUps(env.DB));
   if (mail.connected(env)) await step("Mail", () => mail.fetchNew(env));
 }
 

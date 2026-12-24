@@ -6,7 +6,9 @@ A free tool from [Loomforth](https://loomforth.ai). MIT license.
 
 ## What it does
 
-- **Public site.** Photos, open dates, prices and a request form.
+- **Public site.** Photos, open dates, price estimates and a request form. Every price is called an estimate until you and the guest have both signed the agreement, and you check the amounts before the agreement goes out.
+- **Mailing list.** Visitors can join, and confirm by email. The app records when each person agreed and to what wording, and gives everyone a private link to stop.
+- **Spam protection.** Cloudflare Turnstile on both public forms, plus rate limits.
 - **Bookings.** You approve a request, the guest signs your agreement online, you countersign and record the deposit, and the booking is confirmed. Approving holds the dates. Holds that nobody pays for end on their own.
 - **Contracts.** For a stay you agreed by phone or email, start the booking yourself. The app fills in your contract and gives the guest a private link to sign. The dates go on your calendar links as soon as you approve. Signing restarts the hold, so a mailed check has time to arrive.
 - **Guest list.** Past stays, notes and a do-not-rent mark that warns you when that person asks to book. Import and download it as CSV.
@@ -17,7 +19,7 @@ A free tool from [Loomforth](https://loomforth.ai). MIT license.
 ## What it doesn't do
 
 - **Take cards.** Guests pay by check or transfer, and you record it.
-- **Send marketing.** You can download a mailing list without do-not-rent guests and people who opted out. Before you email guests who came through Airbnb or VRBO, check that site's terms. In the US, the CAN-SPAM Act requires a way to opt out and your postal address in marketing email.
+- **Send marketing.** You can download a mailing list without do-not-rent guests and people who opted out. It has a column with each person's private stop link, so put that link in every email. Before you email guests who came through Airbnb or VRBO, check that site's terms. In the US, the CAN-SPAM Act requires a way to opt out and your postal address in marketing email.
 - **Sync instantly.** Airbnb says it checks calendar links about every 3 hours. A stay booked in that gap can still collide, so press refresh on both sites after you approve one.
 - **Use Airbnb's or VRBO's private APIs.** It can't change prices there or answer their messages.
 - **Act on email.** Emails are sorted and flagged. They never change a booking or the calendar.
@@ -32,7 +34,7 @@ ADMIN_PASSWORD=at least twelve characters
 PROPERTY_DIR=./example-property
 ```
 
-Then run `docker compose up --build` and open http://localhost:8787. The owner pages are at http://localhost:8787/owner. Only your computer can reach it. Gmail is off, so messages wait in the **Outbox** and nobody is emailed. Leave the calendar links in **Settings** empty while you look around.
+Then run `docker compose up --build` and open http://localhost:8787. The owner pages are at http://localhost:8787/owner. Only your computer can reach it. Gmail is off, so messages wait in the **Outbox** and nobody is emailed. To try joining the mailing list, open the link from the message there. The spam check uses Cloudflare's test keys, which let everyone through. Leave the calendar links in **Settings** empty while you look around.
 
 Bookings and guests are kept until you run `docker compose down -v`, which deletes them. After you change your property folder, run `docker compose restart`.
 
@@ -55,11 +57,18 @@ You need a Cloudflare account and Node 22 or later.
 
 Cloudflare's free plan allows 10 ms of processing per request, which long emails may exceed. If the logs show CPU limit errors, use the paid Workers plan.
 
+### Stop spam
+
+1. In Cloudflare, open **Turnstile** and add a widget for your domain.
+2. Put its site key in `TURNSTILE_SITE_KEY` in `wrangler.jsonc`, run `npx wrangler secret put TURNSTILE_SECRET_KEY`, and deploy.
+
+Until both are set, the forms work without the check and the owner page warns you. If Cloudflare can't be reached, the forms refuse to send rather than let bots in.
+
 ### Connect Gmail
 
 1. Turn on 2-Step Verification for the house account and create an [app password](https://support.google.com/accounts/answer/185833). Google recommends its own sign-in over app passwords, and an app password opens the whole mailbox, so use an account that holds only house mail.
 2. Set `GMAIL_ADDRESS` in `wrangler.jsonc`, run `npx wrangler secret put GMAIL_APP_PASSWORD`, and deploy.
-3. Messages wait in the **Outbox** until you set `SEND_EMAIL` to `"true"`. After that, approving, confirming, declining or cancelling a booking emails the guest right away.
+3. Messages wait in the **Outbox** until you set `SEND_EMAIL` to `"true"`. The mailing list needs this on, because people confirm by email. After that, approving, confirming, declining or cancelling a booking emails the guest right away.
 
 Gmail is optional; the calendars and bookings work without it.
 
@@ -96,6 +105,7 @@ npm test         # runs the built Worker in Cloudflare's local runtime
 | `src/calendar.ts` | Calendar sync, and why it ignores echoes |
 | `src/bookings.ts` | Booking rules, holds, signing, refunds |
 | `src/guests.ts` | Guest list, do-not-rent checks, CSV |
+| `src/captcha.ts` | Spam check on the public forms |
 | `src/mail/` | Gmail reading, sorting and sending |
 | `src/views/` | Pages |
 | `.claude/skills/` | Notes for Claude Code on helping a VRBO host |

@@ -172,7 +172,7 @@ test("reads Gmail without changing it, and sends only when told to", async () =>
     expect(gmail.commands.filter((x) => /SELECT|STORE|EXPUNGE|COPY|MOVE|DELETE|APPEND/.test(x) || (/FETCH/.test(x) && !/BODY\.PEEK/.test(x)))).toEqual([]);
 
     const o = await owner(), page = (await o.go("/owner/inbox/3")).text;
-    expect(page).toContain("is open. The total for 4 nights is");
+    expect(page).toContain("is open. My price estimate for 4 nights is");
     expect(page).toContain(`${SITE}/?arrival=${d(10)}`);
     expect((await o.go("/owner/inbox/3/reply", { body: "Hi Robin,\nyes." })).text).toContain("Reply sent.");
     expect(gmail.sent).toHaveLength(1);

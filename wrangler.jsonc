@@ -13,7 +13,9 @@
     // Messages wait in the outbox until this is "true".
     "SEND_EMAIL": "false",
     // Off by default because of VRBO's host terms. See "Connect Gmail" in the README before changing it.
-    "READ_VRBO_MESSAGES": "false"
+    "READ_VRBO_MESSAGES": "false",
+    // Spam protection on the public forms. See "Stop spam" in the README.
+    "TURNSTILE_SITE_KEY": ""
   }
-  // Secrets: ADMIN_PASSWORD, GMAIL_APP_PASSWORD. See README.
+  // Secrets: ADMIN_PASSWORD, GMAIL_APP_PASSWORD, TURNSTILE_SECRET_KEY. See README.
 }

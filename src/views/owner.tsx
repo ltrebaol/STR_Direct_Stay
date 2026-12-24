@@ -12,12 +12,13 @@ import type { Form, Month } from "./public";
 
 export interface Feed { name: Channel; set: boolean; stale: boolean; last_ok: string | null; error: string | null; link: string }
 
-export const Dashboard = (p: { flash: Flash; missing: string[]; clashes: { who: string; start: string; end: string }[]; feeds: Feed[]; todo: Booking[]; emails: number; waiting: number;
+export const Dashboard = (p: { flash: Flash; missing: string[]; clashes: { who: string; start: string; end: string }[]; feeds: Feed[]; todo: Booking[]; emails: number; waiting: number; captcha: "on" | "testing" | "off";
   stays: { start: string; end: string; kind: string; label: string; link?: string }[] }) => (
   <Owner tab="home" flash={p.flash}><h1>Today</h1>
     {p.clashes.map((c) => <p class="note bad" role="alert"><strong>Double booking:</strong> {c.who} both have {longDate(c.start)} to {longDate(c.end)}. Contact one of the guests now.</p>)}
     {p.missing.length > 0 && <p class="note warn">The public site isn't taking requests yet. Still needed in <a href="/owner/settings">Settings</a>: {p.missing.join(", ")}.</p>}
     {!p.feeds.some((f) => f.set) && <p class="note warn">No outside calendar is connected, so bookings on Airbnb or VRBO can't be seen here. <a href="/owner/calendar">Connect one</a>.</p>}
+    {p.captcha !== "on" && <p class="note warn">{p.captcha === "off" ? "Spam protection is off, so bots can send the public forms." : "Spam protection is using test keys, which let everyone through."} Set up Turnstile before you share the site. The README has the steps.</p>}
     {p.feeds.map((f) => f.set && f.stale ? <p class="note bad">{LABEL[f.name]} hasn't refreshed in over two hours{f.error && ` (${f.error})`}. New bookings there may be missing.</p> : null)}
     <div class="two"><div><h2>Needs you</h2>
       {p.todo.length ? <table class="list">{p.todo.map((b) => <tr><td><a href={`/owner/bookings/${b.id}`}>{b.name}</a></td><td>{shortDate(b.arrival)} to {shortDate(b.departure)}</td><td><span class={`tag ${b.status}`}>{STATUS[b.status]}</span></td></tr>)}</table> : <p>No bookings are waiting for you.</p>}

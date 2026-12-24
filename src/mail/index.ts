@@ -117,7 +117,7 @@ export function draftReply(s: Settings, snap: Snapshot, m: Message, site: string
   if (!isFree(snap, m.arrival, m.departure)) return thanks + `I'm sorry, ${span} is already taken. Open dates are on our calendar: ${site}/#dates` + bye;
   try {
     const q = quote(s, m.arrival, m.departure);
-    return thanks + `${span} is open. The total for ${q.nights} nights is ${money(q.total)}, including the cleaning fee and tax.\n\nYou can request those dates here: ${site}/?arrival=${m.arrival}&departure=${m.departure}#book` + bye;
+    return thanks + `${span} is open. My price estimate for ${q.nights} nights is ${money(q.total)}, including the cleaning fee and tax. The final price is the one in the agreement we both sign.\n\nYou can request those dates here: ${site}/?arrival=${m.arrival}&departure=${m.departure}#book` + bye;
   } catch (e) { if (e instanceof Problem) return thanks + e.message + bye; throw e; }
 }
 

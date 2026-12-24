@@ -1,4 +1,4 @@
-import type { Flagged, Guest, GuestRow, Imported, PastStay, Show } from "../guests";
+import type { Consent, Flagged, Guest, GuestRow, Imported, PastStay, Show } from "../guests";
 import { COLUMNS, MARKETING, SHOW } from "../guests";
 import type { Booking } from "../bookings";
 import { longDate, money } from "../util";
@@ -22,7 +22,7 @@ export const Guests = (p: { flash: Flash; show: Show; q: string; rows: GuestRow[
   </Owner>
 );
 
-export const GuestPage = (p: { flash: Flash; error?: string; g: Guest | null; form?: Form; stays: PastStay[]; bookings: Booking[] }) => {
+export const GuestPage = (p: { flash: Flash; error?: string; g: Guest | null; form?: Form; stays: PastStay[]; bookings: Booking[]; consents: Consent[] }) => {
   const g = p.g, at = `/owner/guests/${g?.id ?? "new"}`, v = (k: "name" | "email" | "phone" | "other_emails" | "notes") => p.form?.[k] ?? g?.[k] ?? "";
   return <Owner tab="guests" flash={p.flash} error={p.error}><h1>{g?.name ?? "Add a guest"}</h1>
     {g?.do_not_rent === 1 && <p class="note bad"><strong>Do not rent</strong> since {longDate(g.do_not_rent_at!)}: {g.do_not_rent_reason}</p>}
@@ -37,6 +37,7 @@ export const GuestPage = (p: { flash: Flash; error?: string; g: Guest | null; fo
       <h2>Stays</h2>{p.stays.length + p.bookings.length ? <table class="list">
         {p.bookings.map((b) => <tr><td><a href={`/owner/bookings/${b.id}`}>{longDate(b.arrival)} to {longDate(b.departure)}</a></td><td><span class={`tag ${b.status}`}>{STATUS[b.status]}</span></td></tr>)}
         {p.stays.map((s) => <tr><td>{longDate(s.arrival)} to {longDate(s.departure)}{s.notes && <><br />{s.notes}</>}</td><td>{SOURCE[s.source] ?? s.source} {s.reservation_id}{s.cents !== null && <><br />{money(s.cents)}</>}</td></tr>)}</table> : <p>None recorded.</p>}
+      {p.consents.length > 0 && <><h2>Marketing emails</h2><table class="list">{p.consents.map((c) => <tr><td>{longDate(c.at)}</td><td><strong>{MARKETING[c.marketing]}.</strong> {c.how}.{c.wording && <><br />They agreed to: "{c.wording}"</>}</td></tr>)}</table></>}
       <h2>Do not rent</h2>{g.do_not_rent ? <Act to={`${at}/allow`} cls="quiet">Allow this guest again</Act>
         : <form method="post" action={`${at}/do-not-rent`}><p>You'll get a warning if they ask to book, and they're left out of the mailing list. The guest isn't told.</p>
           <label>Reason. Keep to facts, such as damage or money owed.<input name="reason" maxlength={500} required /></label><button class="danger">Mark as do not rent</button></form>}
