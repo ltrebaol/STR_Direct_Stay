@@ -6,6 +6,7 @@ export interface Env {
   GMAIL_ADDRESS?: string;
   GMAIL_APP_PASSWORD?: string;
   SEND_EMAIL?: string;
+  READ_VRBO_MESSAGES?: string;
   /** Tests only: "host:port" of a plain-text mail server. */
   TEST_MAIL_SERVER?: string;
 }

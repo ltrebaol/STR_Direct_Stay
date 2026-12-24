@@ -80,6 +80,11 @@ export function classify(m: { addr: string; subject: string; body: string; bulk:
   return !m.bulk && words.test(s + "\n" + m.body.slice(0, 1500)) ? "inquiry" : "other";
 }
 
+/** VRBO mail that is or could be a guest's message. Only notices known to be something else are let through. */
+export function maybeVrboMessage(addr: string, subject: string): boolean {
+  return platformOf(addr) === "vrbo" && !["booking", "cancellation", "payout"].includes(classify({ addr, subject, body: "", bulk: false, knownGuest: false }));
+}
+
 export function htmlToText(h: string): string {
   const named: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', nbsp: " ", ndash: "–", mdash: "—", rsquo: "’" };
   return h.replace(/<(script|style|head)\b[\s\S]*?<\/\1>/gi, " ").replace(/<(br|\/p|\/div|\/tr|\/li|\/h\d)[^>]*>/gi, "\n").replace(/<[^>]+>/g, " ")

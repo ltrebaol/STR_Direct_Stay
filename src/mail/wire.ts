@@ -56,7 +56,7 @@ function open(env: Env, hostname: string, port: number, seconds: number): Line {
 }
 const password = (env: Env) => env.GMAIL_APP_PASSWORD!.replace(/\s/g, "");
 
-export interface Box { uidvalidity: number; uids: number[]; fetch: (uid: number) => Promise<Uint8Array | null> }
+export interface Box { uidvalidity: number; uids: number[]; fetch: (uid: number) => Promise<Uint8Array | null>; heading: (uid: number) => Promise<Uint8Array | null> }
 
 /** Opens the inbox read-only, finds mail since a day (given as 24-Dec-2026), and hands it to `use`. */
 export async function withInbox<T>(env: Env, since: string, use: (box: Box) => Promise<T>): Promise<T> {
@@ -87,7 +87,9 @@ export async function withInbox<T>(env: Env, since: string, use: (box: Box) => P
     const uidvalidity = Number(/UIDVALIDITY (\d+)/.exec(box.lines.join("\n"))?.[1] ?? 0);
     const found = await command(`UID SEARCH SINCE ${since}`, "search the inbox");
     const uids = found.lines.filter((l) => l.startsWith("* SEARCH")).flatMap((l) => l.split(" ").slice(2).map(Number)).filter(Boolean).sort((a, b) => a - b);
-    const out = await use({ uidvalidity, uids, fetch: async (uid) => (await command(`UID FETCH ${uid} (BODY.PEEK[]<0.200000>)`, "read a message")).literals[0] ?? null });
+    const out = await use({ uidvalidity, uids,
+      fetch: async (uid) => (await command(`UID FETCH ${uid} (BODY.PEEK[]<0.200000>)`, "read a message")).literals[0] ?? null,
+      heading: async (uid) => (await command(`UID FETCH ${uid} (BODY.PEEK[HEADER.FIELDS (FROM SUBJECT)])`, "read a message")).literals[0] ?? null });
     await c.write("z LOGOUT\r\n").catch(() => {});
     return out;
   } finally { await c.close(); }

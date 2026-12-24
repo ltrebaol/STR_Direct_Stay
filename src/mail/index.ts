@@ -3,14 +3,15 @@ import { quote } from "../bookings";
 import { isFree, LABEL, occupied, taken, type Snapshot } from "../calendar";
 import type { Settings } from "../settings";
 import { addDays, longDate, money, nights, now, Problem, today, type Day, type Env } from "../util";
-import { classify, findDates, htmlToText, NEEDS_YOU, platformOf, reservationId, tidy, type Category } from "./sort";
-import { MailError, sendMail, withInbox } from "./wire";
+import { classify, findDates, htmlToText, maybeVrboMessage, NEEDS_YOU, platformOf, reservationId, tidy, type Category } from "./sort";
+import { type Box, MailError, sendMail, withInbox } from "./wire";
 
 export interface Message {
   id: number; message_id: string; from_name: string; from_addr: string; verified: number; subject: string; date: string; body: string;
   category: Category; reservation_id: string | null; arrival: Day | null; departure: Day | null; booking_id: number | null; handled: number;
 }
 export const connected = (env: Env) => Boolean(env.GMAIL_ADDRESS && env.GMAIL_APP_PASSWORD);
+export const readsVrboMessages = (env: Env) => env.READ_VRBO_MESSAGES === "true";
 const PER_RUN = 15; // keeps each run short; the next run carries on where this one stopped
 
 export async function store(db: D1Database, raw: Uint8Array, guests: Map<string, number>): Promise<boolean> {
@@ -46,6 +47,15 @@ export async function store(db: D1Database, raw: Uint8Array, guests: Map<string,
   return r.meta.changes > 0;
 }
 
+/** With VRBO messages off, looks at sender and subject only, so a guest's message is never opened or stored. */
+async function skip(env: Env, inbox: Box, uid: number): Promise<boolean> {
+  if (readsVrboMessages(env)) return false;
+  const raw = await inbox.heading(uid);
+  if (!raw) return true;
+  const m = await PostalMime.parse(raw);
+  return maybeVrboMessage((m.from?.address ?? "").toLowerCase(), m.subject ?? "");
+}
+
 /** Pulls inbox mail we haven't seen. Returns how many messages were new. */
 export async function fetchNew(env: Env): Promise<number> {
   const db = env.DB, d = addDays(today(), -30);
@@ -59,7 +69,7 @@ export async function fetchNew(env: Env): Promise<number> {
       let last = inbox.uidvalidity === box.uidvalidity ? box.last_uid : 0;
       try {
         for (const uid of inbox.uids.filter((u) => u > last).slice(0, PER_RUN)) {
-          const raw = await inbox.fetch(uid);
+          const raw = (await skip(env, inbox, uid)) ? null : await inbox.fetch(uid);
           if (raw) try { fresh += Number(await store(db, raw, guests)); } catch (e) { console.error("Skipped an email that couldn't be parsed", (e as Error).name); }
           last = uid;
         }

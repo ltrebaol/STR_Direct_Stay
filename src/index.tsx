@@ -282,7 +282,7 @@ app.get("/owner/inbox", async (c) => {
   const db = c.env.DB, all = c.req.query("show") === "all", [s, snap] = await Promise.all([loadSettings(db), snapshot(db)]);
   const { results } = await db.prepare(`SELECT * FROM messages ${all ? "" : `WHERE handled=0 AND category IN (${marks})`} ORDER BY date DESC LIMIT 100`).all<mail.Message>();
   const error = await db.prepare("SELECT error FROM mailbox").first<string | null>("error");
-  return html(c, <own.Inbox flash={takeFlash(c)} all={all} ready={mail.connected(c.env)} error={error} rows={results.map((m) => ({ ...m, advice: mail.advice(s, snap, m) }))} />);
+  return html(c, <own.Inbox flash={takeFlash(c)} all={all} ready={mail.connected(c.env)} vrbo={mail.readsVrboMessages(c.env)} error={error} rows={results.map((m) => ({ ...m, advice: mail.advice(s, snap, m) }))} />);
 });
 app.post("/owner/inbox/refresh", async (c) => {
   if (!mail.connected(c.env)) flash(c, "Gmail isn't connected yet.", true);

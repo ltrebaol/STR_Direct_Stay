@@ -168,7 +168,7 @@ test("reads Gmail without changing it, and sends only when told to", async () =>
     await app.tick(); await app.tick();
     const { results } = await app.db.prepare("SELECT category, verified, reservation_id, arrival, body FROM messages ORDER BY id").all();
     expect(results).toMatchObject([{ category: "booking", verified: 1, reservation_id: "HA-ABC123", arrival: A }, { verified: 0, body: "é" }, { category: "inquiry", arrival: d(10) }]);
-    expect(gmail.commands.filter((x) => x.startsWith("UID FETCH")).length).toBe(3); // second run fetched nothing again
+    expect(gmail.commands.filter((x) => x.startsWith("UID FETCH") && x.includes("BODY.PEEK[]")).length).toBe(3); // second run fetched nothing again
     expect(gmail.commands.filter((x) => /SELECT|STORE|EXPUNGE|COPY|MOVE|DELETE|APPEND/.test(x) || (/FETCH/.test(x) && !/BODY\.PEEK/.test(x)))).toEqual([]);
 
     const o = await owner(), page = (await o.go("/owner/inbox/3")).text;
@@ -185,7 +185,7 @@ test("reads Gmail without changing it, and sends only when told to", async () =>
 test("VRBO emails: dates and numbers carry over, and copies stay quiet", async () => {
   const gmail = await fakeGmail();
   await app.stop();
-  app = await start({ GMAIL_ADDRESS: "house@example.com", GMAIL_APP_PASSWORD: 'app"pass', TEST_MAIL_SERVER: gmail.address });
+  app = await start({ GMAIL_ADDRESS: "house@example.com", GMAIL_APP_PASSWORD: 'app"pass', READ_VRBO_MESSAGES: "true", TEST_MAIL_SERVER: gmail.address });
   try {
     const mail = (from: string, subject: string, text: string, n: number, html = text) => `Authentication-Results: mx.google.com; dmarc=pass\r\nFrom: Vrbo <${from}>\r\nSubject: ${subject}\r\nMessage-ID: <v${n}@x>\r\nDate: Thu, 24 Dec 2026 10:0${n}:00 -0500\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\n${text}\r\n--b\r\nContent-Type: text/html\r\n\r\n<p>${html}</p>\r\n--b--\r\n`;
     const guest = "sender@messages.homeaway.com", hidden = '<a href="https://example.com/HA-ABC123">Reply</a>';
@@ -203,6 +203,23 @@ test("VRBO emails: dates and numbers carry over, and copies stay quiet", async (
       { category: "guest", rid: "HA-ABC123", arrival: "2027-08-28", handled: 1 },
       { category: "cancellation", rid: "HA-ABC123", arrival: "2027-08-28", handled: 0 },
       { category: "payout", rid: null, arrival: null, handled: 0 }]);
+  } finally { gmail.close(); }
+});
+
+test("VRBO guest messages stay unopened unless the owner turns them on", async () => {
+  const gmail = await fakeGmail();
+  await app.stop();
+  app = await start({ GMAIL_ADDRESS: "house@example.com", GMAIL_APP_PASSWORD: 'app"pass', TEST_MAIL_SERVER: gmail.address });
+  try {
+    const mail = (from: string, subject: string, n: number) => `From: ${from}\r\nSubject: ${subject}\r\nMessage-ID: <w${n}@x>\r\nDate: Thu, 24 Dec 2026 10:00:00 -0500\r\n\r\nIs the house available?\r\n`;
+    const vrbo = "sender@messages.homeaway.com";
+    gmail.inbox.push(mail(vrbo, "Reservation from Pat: Aug 28 - Aug 31, 2027", 1), mail(vrbo, "Inquiry from Pat", 2), mail(vrbo, "Something new", 3),
+      mail(vrbo, "Instant Booking from Pat: Aug 28 - Aug 31, 2027", 4), mail("robin@example.com", "Your lake house", 5));
+    await app.tick();
+    const { results } = await app.db.prepare("SELECT category FROM messages ORDER BY id").all();
+    expect(results).toEqual([{ category: "booking" }, { category: "inquiry" }]);
+    expect(gmail.commands.filter((x) => x.includes("BODY.PEEK[]")).map((x) => x.split(" ")[2])).toEqual(["4", "5"]);
+    expect((await (await owner()).go("/owner/inbox")).text).toContain("Answer them on VRBO");
   } finally { gmail.close(); }
 });
 

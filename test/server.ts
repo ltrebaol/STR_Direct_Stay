@@ -27,7 +27,7 @@ export async function fakeGmail() {
         if (cmd.startsWith("EXAMINE")) s.write(`* ${inbox.length} EXISTS\r\n* OK [UIDVALIDITY 7] ok\r\n`);
         if (cmd.startsWith("UID SEARCH")) s.write(`* SEARCH ${inbox.map((_, n) => n + 1).join(" ")}\r\n`);
         const f = /^UID FETCH (\d+)/.exec(cmd);
-        if (f) { const m = Buffer.from(inbox[Number(f[1]) - 1]!); s.write(`* ${f[1]} FETCH (UID ${f[1]} BODY[]<0> {${m.length}}\r\n`); s.write(m.subarray(0, 9)); s.write(m.subarray(9)); s.write(")\r\n"); }
+        if (f) { const whole = inbox[Number(f[1]) - 1]!, m = Buffer.from(cmd.includes("HEADER.FIELDS") ? (whole.split("\r\n\r\n")[0]!.match(/^(From|Subject): .*$/gm) ?? []).join("\r\n") + "\r\n\r\n" : whole); s.write(`* ${f[1]} FETCH (UID ${f[1]} BODY[]<0> {${m.length}}\r\n`); s.write(m.subarray(0, 9)); s.write(m.subarray(9)); s.write(")\r\n"); }
         s.write(`${tag} OK done\r\n`);
       }
     });

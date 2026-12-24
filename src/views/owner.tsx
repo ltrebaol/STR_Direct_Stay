@@ -83,9 +83,10 @@ export const CalendarPage = (p: { flash: Flash; months: Month[]; who: Map<string
   </Owner>
 );
 
-export const Inbox = (p: { flash: Flash; all: boolean; ready: boolean; error: string | null; rows: (Message & { advice: string })[] }) => (
+export const Inbox = (p: { flash: Flash; all: boolean; ready: boolean; vrbo: boolean; error: string | null; rows: (Message & { advice: string })[] }) => (
   <Owner tab="inbox" flash={p.flash}><h1>Inbox</h1>
     {!p.ready ? <p class="note warn">Gmail isn't connected. Set GMAIL_ADDRESS and the GMAIL_APP_PASSWORD secret, then deploy again.</p> : p.error && <p class="note bad">The last check failed: {p.error}.</p>}
+    {p.ready && !p.vrbo && <p class="note">Guest messages from VRBO aren't read here. Answer them on VRBO.</p>}
     <div class="acts"><a class={p.all ? "btn quiet" : "btn"} href="/owner/inbox">Needs you</a><a class={p.all ? "btn" : "btn quiet"} href="/owner/inbox?show=all">Everything</a><Act to="/owner/inbox/refresh" cls="quiet">Check now</Act></div>
     {p.rows.length ? <table class="list">{p.rows.map((m) => <tr><td>{shortDate(m.date)}</td><td><span class={`tag ${m.category}`}>{CATEGORIES[m.category]}</span></td><td><a href={`/owner/inbox/${m.id}`}>{m.subject || "No subject"}</a><br />{m.from_name || m.from_addr}{m.advice && <><br /><strong>{m.advice}</strong></>}</td></tr>)}</table> : <p>Nothing here.</p>}
   </Owner>

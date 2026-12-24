@@ -11,7 +11,9 @@
   "vars": {
     "GMAIL_ADDRESS": "",
     // Messages wait in the outbox until this is "true".
-    "SEND_EMAIL": "false"
+    "SEND_EMAIL": "false",
+    // Off by default because of VRBO's host terms. See "Connect Gmail" in the README before changing it.
+    "READ_VRBO_MESSAGES": "false"
   }
   // Secrets: ADMIN_PASSWORD, GMAIL_APP_PASSWORD. See README.
 }

@@ -9,7 +9,7 @@ A free tool from [Loomforth](https://loomforth.ai). MIT license.
 - **Public site.** Photos, open dates, prices and a request form.
 - **Bookings.** You approve a request, the guest signs your agreement online, you countersign and record the deposit, and the booking is confirmed. Approving holds the dates. Holds that nobody pays for end on their own.
 - **Calendars.** It reads your Airbnb and VRBO calendar links every 15 minutes and gives each site a link back. It checks both again before you approve, and warns you about double bookings.
-- **Gmail.** It reads the house inbox without marking anything read, sorts booking emails from inquiries, and drafts a reply with the price when the dates are free.
+- **Gmail.** It reads the house inbox without marking anything read, sorts booking emails from inquiries, and drafts a reply with the price when the dates are free. It skips VRBO guest messages unless you turn them on.
 - **Lodging tax.** Totals by month for direct stays.
 
 ## What it doesn't do
@@ -45,7 +45,11 @@ Cloudflare's free plan allows 10 ms of processing per request, which long emails
 2. Set `GMAIL_ADDRESS` in `wrangler.jsonc`, run `npx wrangler secret put GMAIL_APP_PASSWORD`, and deploy.
 3. Messages wait in the **Outbox** until you set `SEND_EMAIL` to `"true"`. After that, approving, confirming, declining or cancelling a booking emails the guest right away.
 
-Gmail is optional; the calendars and bookings work without it. If you list on VRBO, read section 14.1 of its [host terms](https://www.vrbo.com/lp/b/host-terms-of-service) first. It restricts monitoring guest communications with automatic tools, and doesn't say whether that covers reading VRBO's emails in your own mailbox. This app never signs in to VRBO or Airbnb.
+Gmail is optional; the calendars and bookings work without it.
+
+**VRBO guest messages are off by default.** Section 14.1 of VRBO's [host terms](https://www.vrbo.com/lp/b/host-terms-of-service) restricts monitoring guest communications with automatic tools. It doesn't say whether that covers VRBO's emails in your own mailbox. Until you turn this on, the app looks only at the sender and subject of VRBO mail. It opens booking, cancellation and payout notices, and leaves everything else unopened. Read the terms, ask VRBO if you're unsure, and decide for yourself. To turn it on, set `READ_VRBO_MESSAGES` to `"true"` in `wrangler.jsonc` and deploy. Messages skipped before then stay skipped. Calendar sync and mail from direct guests work either way.
+
+This app never signs in to VRBO or Airbnb.
 
 ## Help with VRBO
 
