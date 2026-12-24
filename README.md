@@ -34,7 +34,7 @@ You need a Cloudflare account and Node 22 or later.
    ```
    Use at least 12 characters. The site stays closed until this is set.
 3. Open `/owner`, sign in and fill in **Settings**. Requests open once the required settings are there.
-4. Paste your Airbnb and VRBO calendar links into **Settings**. Then copy the links on the **Calendar** page into each site. Each site has its own link; don't swap them.
+4. Paste your Airbnb and VRBO calendar links into **Settings**. Then copy the links on the **Calendar** page into each site. Each site has its own link; don't swap them. On VRBO both are under **Calendar > Settings > Availability > Connect calendars**. A calendar link works like a password, so don't publish it.
 5. To use your own domain, add it in Cloudflare under the Worker's **Settings > Domains & Routes**. If you switch domains later, give both sites the new calendar links.
 
 Cloudflare's free plan allows 10 ms of processing per request, which long emails may exceed. If the logs show CPU limit errors, use the paid Workers plan.
@@ -44,6 +44,12 @@ Cloudflare's free plan allows 10 ms of processing per request, which long emails
 1. Turn on 2-Step Verification for the house account and create an [app password](https://support.google.com/accounts/answer/185833). Google recommends its own sign-in over app passwords, and an app password opens the whole mailbox, so use an account that holds only house mail.
 2. Set `GMAIL_ADDRESS` in `wrangler.jsonc`, run `npx wrangler secret put GMAIL_APP_PASSWORD`, and deploy.
 3. Messages wait in the **Outbox** until you set `SEND_EMAIL` to `"true"`. After that, approving, confirming, declining or cancelling a booking emails the guest right away.
+
+Gmail is optional; the calendars and bookings work without it. If you list on VRBO, read section 14.1 of its [host terms](https://www.vrbo.com/lp/b/host-terms-of-service) first. It restricts monitoring guest communications with automatic tools, and doesn't say whether that covers reading VRBO's emails in your own mailbox. This app never signs in to VRBO or Airbnb.
+
+## Help with VRBO
+
+`.claude/skills/vrbo-host` is a skill for [Claude Code](https://claude.com/claude-code). Open this folder in Claude Code and ask where a VRBO setting is, how to connect calendars, or what a stay really cost in fees. You do the clicking; it guides.
 
 ## Work on it
 
@@ -60,6 +66,7 @@ npm test         # runs the built Worker in Cloudflare's local runtime
 | `src/bookings.ts` | Booking rules, holds, signing, refunds |
 | `src/mail/` | Gmail reading, sorting and sending |
 | `src/views/` | Pages |
+| `.claude/skills/` | Notes for Claude Code on helping a VRBO host |
 | `scripts/build-property.mjs` | Turns the property folder into code |
 
 A new calendar source, such as a booking webhook, only needs to write events to the `channels` table.
