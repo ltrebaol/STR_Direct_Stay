@@ -6,3 +6,4 @@ dist/
 public/photos/
 public/theme.css
 src/generated/
+.env

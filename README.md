@@ -23,6 +23,19 @@ A free tool from [Loomforth](https://loomforth.ai). MIT license.
 - **Act on email.** Emails are sorted and flagged. They never change a booking or the calendar.
 - **Give legal or tax advice.** The sample agreement is a placeholder.
 
+## Try it on your own computer
+
+You need Docker. Make a file named `.env` in this folder:
+
+```
+ADMIN_PASSWORD=at least twelve characters
+PROPERTY_DIR=./example-property
+```
+
+Then run `docker compose up --build` and open http://localhost:8787. The owner pages are at http://localhost:8787/owner. Only your computer can reach it. Gmail is off, so messages wait in the **Outbox** and nobody is emailed. Leave the calendar links in **Settings** empty while you look around.
+
+Bookings and guests are kept until you run `docker compose down -v`, which deletes them. After you change your property folder, run `docker compose restart`.
+
 ## Put it live
 
 You need a Cloudflare account and Node 22 or later.

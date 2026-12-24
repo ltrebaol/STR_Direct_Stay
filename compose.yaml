@@ -1,0 +1,16 @@
+# Runs a copy on your own computer: docker compose up --build
+# Set ADMIN_PASSWORD, and PROPERTY_DIR if you have your own property folder, in a file named .env next to this one.
+name: direct-stay
+services:
+  app:
+    build: .
+    ports: ["127.0.0.1:8787:8787"] # this computer only
+    environment:
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env, at least 12 characters}
+    volumes:
+      - ${PROPERTY_DIR:-./example-property}:/property:ro
+      - data:/data
+    init: true
+    restart: unless-stopped
+volumes:
+  data:

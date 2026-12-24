@@ -1,0 +1,10 @@
+.git
+.env
+.dev.vars
+.wrangler
+node_modules
+dist
+property
+public/photos
+public/theme.css
+src/generated
