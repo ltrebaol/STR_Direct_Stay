@@ -3,7 +3,7 @@ import { quote } from "../bookings";
 import { isFree, LABEL, occupied, taken, type Snapshot } from "../calendar";
 import type { Settings } from "../settings";
 import { addDays, longDate, money, nights, now, Problem, today, type Day, type Env } from "../util";
-import { classify, findDates, htmlToText, NEEDS_YOU, platformOf, tidy, type Category } from "./sort";
+import { classify, findDates, htmlToText, NEEDS_YOU, platformOf, reservationId, tidy, type Category } from "./sort";
 import { MailError, sendMail, withInbox } from "./wire";
 
 export interface Message {
@@ -25,15 +25,24 @@ export async function store(db: D1Database, raw: Uint8Array, guests: Map<string,
   const booking = guests.get(addr) ?? null;
   const category = classify({ addr, subject, body, bulk: Boolean(head("list-unsubscribe")), knownGuest: booking !== null });
   const all = subject + "\n" + body;
-  const dates = NEEDS_YOU.includes(category) ? findDates(all, at.slice(0, 10)) : null;
+  // A payout covers several reservations, so it isn't tied to one.
+  const rid = category === "payout" ? null : reservationId(subject, body, platformOf(addr) ? m.html ?? "" : "");
+  let dates = NEEDS_YOU.includes(category) ? findDates(all, at.slice(0, 10)) : null;
+  if (!dates && rid && verified && NEEDS_YOU.includes(category)) { // use the dates last given for this reservation
+    const p = await db.prepare("SELECT arrival, departure FROM messages WHERE reservation_id=? AND verified=1 AND arrival IS NOT NULL ORDER BY date DESC LIMIT 1").bind(rid).first<{ arrival: Day; departure: Day }>();
+    if (p) dates = [p.arrival, p.departure];
+  }
+  // VRBO can send one message two or three times. Extra copies are kept, but don't ask for attention again.
+  const repeat = platformOf(addr) ? await db.prepare("SELECT 1 x FROM messages WHERE from_addr=? AND subject=? AND body=? AND verified=? AND reservation_id IS ? AND abs(julianday(date)-julianday(?))<1 LIMIT 1")
+    .bind(addr, subject, body, Number(verified), rid, at).first("x") : null;
   let mid = (m.messageId ?? "").trim();
   if (!mid) {
     const h = await crypto.subtle.digest("SHA-256", raw);
     mid = `<${[...new Uint8Array(h)].map((b) => b.toString(16)).join("")}@no-id>`;
   }
-  const r = await db.prepare(`INSERT OR IGNORE INTO messages(message_id,from_name,from_addr,verified,subject,date,body,category,reservation_id,arrival,departure,booking_id)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).bind(mid, m.from?.name ?? "", addr, Number(verified), subject, at, body, category,
-      /\b(HA-[A-Z0-9]{6}|HM[A-Z0-9]{8})\b/.exec(all)?.[1] ?? null, dates?.[0] ?? null, dates?.[1] ?? null, booking).run();
+  const r = await db.prepare(`INSERT OR IGNORE INTO messages(message_id,from_name,from_addr,verified,subject,date,body,category,reservation_id,arrival,departure,booking_id,handled)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(mid, m.from?.name ?? "", addr, Number(verified), subject, at, body, category,
+      rid, dates?.[0] ?? null, dates?.[1] ?? null, booking, Number(Boolean(repeat))).run();
   return r.meta.changes > 0;
 }
 
@@ -77,6 +86,7 @@ export function advice(s: Settings, snap: Snapshot, m: Message): string {
     return mine.some((n) => there?.has(n)) ? `${span} still shows as taken on ${LABEL[ch]}. Refresh the calendars.` : `${span} is free again on ${LABEL[ch]}.`;
   if (m.category === "inquiry") {
     const t = taken(occ), clash = mine.filter((n) => t.has(n)).length;
+    if (there && mine.every((n) => there.has(n))) return `${span} is booked on ${LABEL[ch!]}. This may be the guest who booked it.`;
     if (clash) return `${span}: already taken for ${clash} of ${mine.length} nights.`;
     try { return `${span} is free. ${mine.length} nights come to ${money(quote(s, m.arrival, m.departure).total)}, tax included.`; }
     catch (e) { if (e instanceof Problem) return `${span} is free, but: ${e.message}`; throw e; }

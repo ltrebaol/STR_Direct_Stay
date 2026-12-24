@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { parseIcs } from "../src/calendar";
-import { classify, findDates, htmlToText } from "../src/mail/sort";
+import { classify, findDates, htmlToText, reservationId } from "../src/mail/sort";
 import { clean, parseSeasons, seasonFor } from "../src/settings";
 import { cents, isDay } from "../src/util";
 
@@ -18,6 +18,12 @@ test.each([
 
 test.each([
   ["sender@messages.homeaway.com", "Instant Booking from Pat: Jul 17 - Jul 24, 2027", "booking"],
+  ["sender@messages.homeaway.com", "Reservation from Pat: Aug 27 - Aug 30, 2027 - Vrbo #1234567", "guest"],
+  ["sender@messages.homeaway.com", "Inquiry from Pat Review: Aug 27 - Aug 30, 2027 - Vrbo #1234567", "inquiry"],
+  ["sender@messages.homeaway.com", "Booking canceled by traveler: Pat, Reservation HA-ABC123", "cancellation"],
+  ["vrbo@partners.expediagroup.com", "Your reservation HA-ABC123 was canceled at Property 1234567", "cancellation"],
+  ["sender@messages.homeaway.com", "Refund for canceled items", "platform"],
+  ["noreply@payment.homeaway.com", "Vrbo Online Payments - Deposit statement for Vrbo", "payout"],
   ["automated@airbnb.com", "Reservation confirmed - Pat arrives Jul 17", "booking"],
   ["x@vrbo.com", "Your reservation HA-ABC123 was cancelled", "cancellation"],
   ["a@airbnb.com", "We sent a payout of $900", "payout"],
@@ -25,6 +31,11 @@ test.each([
   ["x@vrbo.com.evil.net", "Reservation confirmed", "other"],
   ["pat@example.com", "Is your lake house available in July?", "inquiry"],
 ])("%s: %s", (addr, subject, want) => expect(classify({ addr, subject, body: "", bulk: false, knownGuest: false })).toBe(want));
+
+test("reservation numbers", () => {
+  expect(reservationId("Reservation from Pat", "Hello", '<a href="https://x/HA-ABC123?y">')).toBe("HA-ABC123");
+  expect(reservationId("none", "HA-abc")).toBeNull();
+});
 
 test("calendar files", () => {
   const head = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART;TZID=\"A:B\":20270710T160000\r\n", tail = "SUMMARY:Reserved - J\r\n ane\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";

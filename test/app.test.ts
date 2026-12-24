@@ -182,6 +182,30 @@ test("reads Gmail without changing it, and sends only when told to", async () =>
   } finally { gmail.close(); }
 });
 
+test("VRBO emails: dates and numbers carry over, and copies stay quiet", async () => {
+  const gmail = await fakeGmail();
+  await app.stop();
+  app = await start({ GMAIL_ADDRESS: "house@example.com", GMAIL_APP_PASSWORD: 'app"pass', TEST_MAIL_SERVER: gmail.address });
+  try {
+    const mail = (from: string, subject: string, text: string, n: number, html = text) => `Authentication-Results: mx.google.com; dmarc=pass\r\nFrom: Vrbo <${from}>\r\nSubject: ${subject}\r\nMessage-ID: <v${n}@x>\r\nDate: Thu, 24 Dec 2026 10:0${n}:00 -0500\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\n${text}\r\n--b\r\nContent-Type: text/html\r\n\r\n<p>${html}</p>\r\n--b--\r\n`;
+    const guest = "sender@messages.homeaway.com", hidden = '<a href="https://example.com/HA-ABC123">Reply</a>';
+    gmail.inbox.push(
+      mail(guest, "Instant Booking from Pat: Aug 27 - Aug 30, 2027 - Vrbo #1234567", "Reservation ID: HA-ABC123\r\nDates: Aug 27 - Aug 30, 2027", 1),
+      mail(guest, "Reservation from Pat: Aug 28 - Aug 31, 2027 - Vrbo #1234567", "Can we bring a dog?", 2, hidden),
+      mail(guest, "Reservation from Pat: Aug 28 - Aug 31, 2027 - Vrbo #1234567", "Can we bring a dog?", 3, hidden),
+      mail("vrbo@partners.expediagroup.com", "Your reservation HA-ABC123 was canceled at Property 1234567", "Sorry", 4),
+      mail("noreply@payment.homeaway.com", "Vrbo Online Payments - Deposit statement for Vrbo", "HA-ABC123 $10.00 HA-DEF456 -$5.00", 5));
+    await app.tick();
+    const { results } = await app.db.prepare("SELECT category, reservation_id rid, arrival, handled FROM messages ORDER BY id").all();
+    expect(results).toEqual([
+      { category: "booking", rid: "HA-ABC123", arrival: "2027-08-27", handled: 0 },
+      { category: "guest", rid: "HA-ABC123", arrival: "2027-08-28", handled: 0 },
+      { category: "guest", rid: "HA-ABC123", arrival: "2027-08-28", handled: 1 },
+      { category: "cancellation", rid: "HA-ABC123", arrival: "2027-08-28", handled: 0 },
+      { category: "payout", rid: null, arrival: null, handled: 0 }]);
+  } finally { gmail.close(); }
+});
+
 test("a wrong Gmail password is reported in plain words", async () => {
   const gmail = await fakeGmail();
   await app.stop();

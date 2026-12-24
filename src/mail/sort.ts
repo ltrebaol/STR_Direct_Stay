@@ -49,9 +49,25 @@ export function platformOf(addr: string): Channel | null {
   return (Object.keys(HOSTS) as Channel[]).find((k) => HOSTS[k].test(host)) ?? null;
 }
 
+const VRBO_SUBJECTS: [RegExp, Category][] = [
+  [/^instant booking from /i, "booking"],
+  [/^(re: )?reservation from /i, "guest"], // a message from someone who has already booked
+  [/^(re: )?inquiry from /i, "inquiry"],
+  [/^booking cancell?ed by /i, "cancellation"],
+  [/^your reservation \S+ was cancell?ed/i, "cancellation"],
+  [/^vrbo online payments\b/i, "payout"],
+];
+const RESERVATION = /\b(HA-[A-Z0-9]{6}|HM[A-Z0-9]{8})\b/;
+/** The first reservation number in these texts. VRBO's message emails carry it only in the HTML. */
+export const reservationId = (...texts: string[]) => texts.map((t) => RESERVATION.exec(t)?.[1]).find(Boolean) ?? null;
+
 export function classify(m: { addr: string; subject: string; body: string; bulk: boolean; knownGuest: boolean }): Category {
   const s = m.subject;
-  if (platformOf(m.addr)) {
+  const ch = platformOf(m.addr);
+  if (ch) {
+    // VRBO's own subject lines come first, so a guest's name can't trip the looser tests below.
+    if (ch === "vrbo") for (const [re, cat] of VRBO_SUBJECTS) if (re.test(s)) return cat;
+    if (/refund/i.test(s)) return "platform"; // often a returned deposit, not a cancellation
     if (/cancel/i.test(s) && !/cancell?ation polic/i.test(s)) return "cancellation";
     if (/payout|payment (sent|issued|is on)|we sent/i.test(s)) return "payout";
     if (/review/i.test(s)) return "review";
