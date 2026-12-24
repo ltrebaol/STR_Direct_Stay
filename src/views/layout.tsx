@@ -9,8 +9,11 @@ const CREDIT = { text: "A free tool from Loomforth", url: "https://loomforth.ai"
 export type Flash = { text: string; bad?: boolean } | null;
 export const STATUS: Record<Status, string> = { requested: "Needs your answer", approved: "Waiting for signature", signed: "Signed", confirmed: "Confirmed", declined: "Declined", cancelled: "Cancelled", expired: "Hold ended" };
 export const SENT: Record<Outgoing["status"], string> = { waiting: "Not sent", sending: "Unclear, check Gmail's Sent folder", sent: "Sent", failed: "Failed" };
-const TABS = [["home", "Today", ""], ["bookings", "Bookings", "/bookings"], ["calendar", "Calendar", "/calendar"], ["inbox", "Inbox", "/inbox"], ["outbox", "Outbox", "/outbox"], ["tax", "Tax", "/tax"], ["settings", "Settings", "/settings"]] as const;
+const TABS = [["home", "Today", ""], ["bookings", "Bookings", "/bookings"], ["guests", "Guests", "/guests"], ["calendar", "Calendar", "/calendar"], ["inbox", "Inbox", "/inbox"], ["outbox", "Outbox", "/outbox"], ["tax", "Tax", "/tax"], ["settings", "Settings", "/settings"]] as const;
 export type Tab = (typeof TABS)[number][0];
+
+export const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+export const Act = (p: { to: string; cls?: string; children?: Child }) => <form method="post" action={p.to}><button class={p.cls}>{p.children}</button></form>;
 
 export const Page = (p: { title?: string; hide?: boolean; description?: string; script?: boolean; cls?: string; children?: Child }) => (
   <html lang="en">

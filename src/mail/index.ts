@@ -1,6 +1,7 @@
 import PostalMime from "postal-mime";
 import { quote } from "../bookings";
 import { isFree, LABEL, occupied, taken, type Snapshot } from "../calendar";
+import { emailsOf } from "../guests";
 import type { Settings } from "../settings";
 import { addDays, longDate, money, nights, now, Problem, today, type Day, type Env } from "../util";
 import { classify, findDates, htmlToText, maybeVrboMessage, NEEDS_YOU, platformOf, reservationId, tidy, type Category } from "./sort";
@@ -14,7 +15,7 @@ export const connected = (env: Env) => Boolean(env.GMAIL_ADDRESS && env.GMAIL_AP
 export const readsVrboMessages = (env: Env) => env.READ_VRBO_MESSAGES === "true";
 const PER_RUN = 15; // keeps each run short; the next run carries on where this one stopped
 
-export async function store(db: D1Database, raw: Uint8Array, guests: Map<string, number>): Promise<boolean> {
+export async function store(db: D1Database, raw: Uint8Array, guests: Map<string, number | null>): Promise<boolean> {
   const m = await PostalMime.parse(raw);
   const head = (k: string) => m.headers.find((h) => h.key === k)?.value ?? "";
   const addr = (m.from?.address ?? "").toLowerCase(), subject = m.subject ?? "";
@@ -24,7 +25,7 @@ export async function store(db: D1Database, raw: Uint8Array, guests: Map<string,
   const auth = head("authentication-results").trim().toLowerCase();
   const verified = auth.startsWith("mx.google.com") && auth.includes("dmarc=pass");
   const booking = guests.get(addr) ?? null;
-  const category = classify({ addr, subject, body, bulk: Boolean(head("list-unsubscribe")), knownGuest: booking !== null });
+  const category = classify({ addr, subject, body, bulk: Boolean(head("list-unsubscribe")), knownGuest: booking !== null, pastGuest: guests.has(addr) });
   const all = subject + "\n" + body;
   // A payout covers several reservations, so it isn't tied to one.
   const rid = category === "payout" ? null : reservationId(subject, body, platformOf(addr) ? m.html ?? "" : "");
@@ -64,7 +65,9 @@ export async function fetchNew(env: Env): Promise<number> {
   try {
     const box = (await db.prepare("SELECT uidvalidity, last_uid FROM mailbox").first<{ uidvalidity: number | null; last_uid: number }>())!;
     const { results } = await db.prepare("SELECT lower(email) email, MAX(id) id FROM bookings WHERE status<>'declined' GROUP BY lower(email)").all<{ email: string; id: number }>();
-    const guests = new Map(results.map((r) => [r.email, r.id]));
+    const past = await db.prepare("SELECT email, other_emails FROM guests").all<{ email: string; other_emails: string }>();
+    // Everyone on the guest list, then the booking for those who have one here.
+    const guests = new Map<string, number | null>([...past.results.flatMap((g) => emailsOf(g).map((e) => [e, null] as const)), ...results.map((r) => [r.email, r.id] as const)]);
     await withInbox(env, since, async (inbox) => {
       let last = inbox.uidvalidity === box.uidvalidity ? box.last_uid : 0;
       try {

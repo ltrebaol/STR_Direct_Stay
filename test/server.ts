@@ -81,6 +81,12 @@ export async function start(env: Record<string, string> = {}) {
       }
       throw new Error("too many redirects");
     }
+    /** Sends a file the way a browser's form does. */
+    async upload(path: string, text: string) {
+      const line = "----form", body = `--${line}\r\nContent-Disposition: form-data; name="file"; filename="g.csv"\r\nContent-Type: text/csv\r\n\r\n${text}\r\n--${line}--\r\n`;
+      const r = await mf.dispatchFetch(SITE + path, { method: "POST", body, headers: { Origin: SITE, Cookie: [...this.jar].map(([k, v]) => `${k}=${v}`).join("; "), "Content-Type": `multipart/form-data; boundary=${line}` } });
+      return { status: r.status, text: await r.text() };
+    }
     login = () => this.go("/owner/login", { password: PASSWORD });
   }
   const tick = async () => { const w = await mf.getWorker(); await w.scheduled({ cron: "*/15 * * * *" }); };

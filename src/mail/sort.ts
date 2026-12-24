@@ -61,7 +61,7 @@ const RESERVATION = /\b(HA-[A-Z0-9]{6}|HM[A-Z0-9]{8})\b/;
 /** The first reservation number in these texts. VRBO's message emails carry it only in the HTML. */
 export const reservationId = (...texts: string[]) => texts.map((t) => RESERVATION.exec(t)?.[1]).find(Boolean) ?? null;
 
-export function classify(m: { addr: string; subject: string; body: string; bulk: boolean; knownGuest: boolean }): Category {
+export function classify(m: { addr: string; subject: string; body: string; bulk: boolean; knownGuest: boolean; pastGuest?: boolean }): Category {
   const s = m.subject;
   const ch = platformOf(m.addr);
   if (ch) {
@@ -77,7 +77,8 @@ export function classify(m: { addr: string; subject: string; body: string; bulk:
   }
   if (m.knownGuest) return "guest";
   const words = /\b(book|booking|rent|rental|available|availability|stay|lake house|cottage|cabin|vacation|week of|your (house|place|property))\b/i;
-  return !m.bulk && words.test(s + "\n" + m.body.slice(0, 1500)) ? "inquiry" : "other";
+  if (!m.bulk && words.test(s + "\n" + m.body.slice(0, 1500))) return "inquiry";
+  return m.pastGuest ? "guest" : "other";
 }
 
 /** VRBO mail that is or could be a guest's message. Only notices known to be something else are let through. */

@@ -1,6 +1,18 @@
 CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE guests (
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL DEFAULT '', phone TEXT NOT NULL DEFAULT '',
+  other_emails TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
+  marketing TEXT NOT NULL DEFAULT 'unknown' CHECK (marketing IN ('unknown','yes','opted_out')),
+  do_not_rent INTEGER NOT NULL DEFAULT 0, do_not_rent_reason TEXT NOT NULL DEFAULT '', do_not_rent_at TEXT,
+  created_at TEXT NOT NULL);
+-- Stays from before this app, or booked elsewhere. Direct stays made here are in bookings.
+CREATE TABLE stays (
+  id INTEGER PRIMARY KEY, guest_id INTEGER NOT NULL REFERENCES guests(id), source TEXT NOT NULL,
+  arrival TEXT NOT NULL, departure TEXT NOT NULL CHECK (departure > arrival),
+  reservation_id TEXT NOT NULL DEFAULT '', cents INTEGER, notes TEXT NOT NULL DEFAULT '');
+CREATE INDEX stays_guest ON stays(guest_id);
 CREATE TABLE bookings (
-  id INTEGER PRIMARY KEY, token TEXT UNIQUE NOT NULL,
+  id INTEGER PRIMARY KEY, token TEXT UNIQUE NOT NULL, guest_id INTEGER REFERENCES guests(id),
   status TEXT NOT NULL CHECK (status IN
     ('requested','approved','signed','confirmed','declined','cancelled','expired')),
   name TEXT NOT NULL, email TEXT NOT NULL, phone TEXT NOT NULL,
@@ -13,6 +25,7 @@ CREATE TABLE bookings (
   agreement_html TEXT, agreement_sha TEXT, signed_name TEXT, signed_at TEXT, signed_ip TEXT,
   owner_signed_name TEXT, owner_signed_at TEXT, id_checked INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL);
+CREATE INDEX bookings_guest ON bookings(guest_id);
 CREATE INDEX bookings_dates ON bookings(status, arrival, departure);
 CREATE TABLE payments (
   id INTEGER PRIMARY KEY, booking_id INTEGER NOT NULL REFERENCES bookings(id),

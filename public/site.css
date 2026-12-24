@@ -49,3 +49,4 @@ code{overflow-wrap:anywhere;font-size:.88rem}
 @media print{.top,.sign,form,footer,.note{display:none}.agreement{border:0;padding:0}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 .gap{margin-top:1.4em}.narrow{max-width:460px}.after{margin-top:18px}.dates{margin-top:56px}
+.line-up{align-self:end;margin-bottom:14px}

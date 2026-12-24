@@ -134,7 +134,7 @@ test("bad requests are turned away", async () => {
 });
 
 test("owner pages need the password", async () => {
-  const paths = ["", "/bookings", "/bookings/1", "/calendar", "/inbox", "/outbox", "/tax", "/settings"], x = new app.Browser();
+  const paths = ["", "/bookings", "/bookings/1", "/bookings/new", "/guests", "/guests/new", "/guests/import", "/guests/export.csv", "/guests/mailing.csv", "/calendar", "/inbox", "/outbox", "/tax", "/settings"], x = new app.Browser();
   for (const p of paths) expect((await x.go("/owner" + p)).path).toBe("/owner/login");
   expect((await x.go("/owner/settings", { owner_name: "Eve" })).path).toBe("/owner/login");
   x.jar.set("owner", `${Date.now() + 1e9}.${btoa("x".repeat(32))}`);

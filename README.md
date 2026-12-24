@@ -8,13 +8,16 @@ A free tool from [Loomforth](https://loomforth.ai). MIT license.
 
 - **Public site.** Photos, open dates, prices and a request form.
 - **Bookings.** You approve a request, the guest signs your agreement online, you countersign and record the deposit, and the booking is confirmed. Approving holds the dates. Holds that nobody pays for end on their own.
+- **Contracts.** For a stay you agreed by phone or email, start the booking yourself. The app fills in your contract and gives the guest a private link to sign. The dates go on your calendar links as soon as you approve. Signing restarts the hold, so a mailed check has time to arrive.
+- **Guest list.** Past stays, notes and a do-not-rent mark that warns you when that person asks to book. Import and download it as CSV.
 - **Calendars.** It reads your Airbnb and VRBO calendar links every 15 minutes and gives each site a link back. It checks both again before you approve, and warns you about double bookings.
 - **Gmail.** It reads the house inbox without marking anything read, sorts booking emails from inquiries, and drafts a reply with the price when the dates are free. It skips VRBO guest messages unless you turn them on.
 - **Lodging tax.** Totals by month for direct stays.
 
 ## What it doesn't do
 
-- **Take cards.** You record checks and transfers by hand.
+- **Take cards.** Guests pay by check or transfer, and you record it.
+- **Send marketing.** You can download a mailing list without do-not-rent guests and people who opted out. Before you email guests who came through Airbnb or VRBO, check that site's terms. In the US, the CAN-SPAM Act requires a way to opt out and your postal address in marketing email.
 - **Sync instantly.** Airbnb says it checks calendar links about every 3 hours. A stay booked in that gap can still collide, so press refresh on both sites after you approve one.
 - **Use Airbnb's or VRBO's private APIs.** It can't change prices there or answer their messages.
 - **Act on email.** Emails are sorted and flagged. They never change a booking or the calendar.
@@ -55,6 +58,17 @@ This app never signs in to VRBO or Airbnb.
 
 `.claude/skills/vrbo-host` is a skill for [Claude Code](https://claude.com/claude-code). Open this folder in Claude Code and ask where a VRBO setting is, how to connect calendars, or what a stay really cost in fees. You do the clicking; it guides.
 
+## Bring in past guests
+
+Open **Guests > Import** and choose a CSV file with one row per stay. Only `name` is required:
+
+```
+name,email,phone,other_emails,opted_out,source,arrival,departure,reservation_id,amount,notes
+Robin Example,robin@example.com,+16035550111,,,vrbo,2026-08-27,2026-08-30,HA-ABC123,1200,Left it spotless
+```
+
+Rows with the same email, or the same phone and last name, become one guest. Importing a file again adds nothing twice and never overwrites your edits. Guest data lives only in your own database. Keep the file out of any repository.
+
 ## Work on it
 
 ```
@@ -68,6 +82,7 @@ npm test         # runs the built Worker in Cloudflare's local runtime
 |---|---|
 | `src/calendar.ts` | Calendar sync, and why it ignores echoes |
 | `src/bookings.ts` | Booking rules, holds, signing, refunds |
+| `src/guests.ts` | Guest list, do-not-rent checks, CSV |
 | `src/mail/` | Gmail reading, sorting and sending |
 | `src/views/` | Pages |
 | `.claude/skills/` | Notes for Claude Code on helping a VRBO host |

@@ -1,4 +1,3 @@
-import type { Child } from "hono/jsx";
 import { subtotal, taxInside, totalDue, type Booking } from "../bookings";
 import { LABEL, type Channel } from "../calendar";
 import type { Message, Outgoing } from "../mail";
@@ -6,12 +5,12 @@ import { CATEGORIES, platformOf } from "../mail/sort";
 import { P } from "../property";
 import { FIELDS, type Key, type Settings } from "../settings";
 import { longDate, money, shortDate, today } from "../util";
-import { MonthGrid, Owner, SENT, STATUS, type Flash } from "./layout";
+import type { Flagged } from "../guests";
+import { FlagNote } from "./guests";
+import { Act, MonthGrid, Owner, plural, SENT, STATUS, type Flash } from "./layout";
 import type { Form, Month } from "./public";
 
 export interface Feed { name: Channel; set: boolean; stale: boolean; last_ok: string | null; error: string | null; link: string }
-const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
-const Act = (p: { to: string; cls?: string; children?: Child }) => <form method="post" action={p.to}><button class={p.cls}>{p.children}</button></form>;
 
 export const Dashboard = (p: { flash: Flash; missing: string[]; clashes: { who: string; start: string; end: string }[]; feeds: Feed[]; todo: Booking[]; emails: number; waiting: number;
   stays: { start: string; end: string; kind: string; label: string; link?: string }[] }) => (
@@ -30,28 +29,32 @@ export const Dashboard = (p: { flash: Flash; missing: string[]; clashes: { who: 
 
 export const Bookings = (p: { flash: Flash; rows: (Booking & { paid: number })[] }) => (
   <Owner tab="bookings" flash={p.flash}><h1>Direct bookings</h1>
+    <div class="acts"><a class="btn" href="/owner/bookings/new">Book a stay and send a contract</a></div>
     {p.rows.length ? <div class="scroll"><table class="list"><tr><th>Guest</th><th>Arrive</th><th>Leave</th><th>Status</th><th class="num">Total</th><th class="num">Received</th></tr>
       {p.rows.map((b) => <tr><td><a href={`/owner/bookings/${b.id}`}>{b.name}</a></td><td>{longDate(b.arrival)}</td><td>{longDate(b.departure)}</td><td><span class={`tag ${b.status}`}>{STATUS[b.status]}</span></td><td class="num">{money(totalDue(b))}</td><td class="num">{money(b.paid)}</td></tr>)}</table></div>
-      : <p>Requests from your site appear here. To hold dates for a stay you arranged elsewhere, <a href="/owner/calendar">block them on the calendar</a>.</p>}
+      : <p>Requests from your site appear here. To hold dates without a contract, <a href="/owner/calendar">block them on the calendar</a>.</p>}
   </Owner>
 );
 
-export interface BookingData { s: Settings; b: Booking; paid: number; refund: number; free: boolean; flash: Flash; error?: string; askOverride?: boolean; form?: Form;
+export interface BookingData { s: Settings; b: Booking; paid: number; refund: number; free: boolean; flash: Flash; error?: string; askOverride?: boolean; form?: Form; flags: Flagged[]; link: string;
   payments: { cents: number; method: string; reference: string; received_on: string }[]; audit: { at: string; what: string }[]; messages: Message[]; outbox: Outgoing[] }
 export const BookingPage = ({ s, b, ...p }: BookingData) => {
   const at = `/owner/bookings/${b.id}`, live = ["approved", "signed", "confirmed"].includes(b.status), left = totalDue(b) - p.paid;
   const amount = (name: string, label: string, c: number) => <label>{label}<input name={name} inputmode="decimal" value={p.form?.[name] ?? (c / 100).toFixed(2)} /></label>;
   return <Owner tab="bookings" flash={p.flash} error={p.error}><h1>{b.name}</h1>
-    <p><span class={`tag ${b.status}`}>{STATUS[b.status]}</span> {longDate(b.arrival)} to {longDate(b.departure)}{b.hold_expires && `, held until ${longDate(b.hold_expires)}`}</p>
+    <p><span class={`tag ${b.status}`}>{STATUS[b.status]}</span> {longDate(b.arrival)} to {longDate(b.departure)}{b.hold_expires && `, held until ${longDate(b.hold_expires)}`}{b.guest_id && <>, <a href={`/owner/guests/${b.guest_id}`}>guest record</a></>}</p>
+    <FlagNote flags={p.flags} />
     <div class="two"><div>
       <p>{plural(b.adults, "adult")}{b.children > 0 && `, ${plural(b.children, "child", "children")}`}{b.pets && `. Pets: ${b.pets}`}<br /><a href={`mailto:${b.email}`}>{b.email}</a>{b.phone && `, ${b.phone}`}</p>
       {b.message && <p class="mailbody">{b.message}</p>}
       {["requested", "expired"].includes(b.status) && <><h2>Approve</h2>{!p.free && <p class="note bad">Some of these nights are taken on the calendar.</p>}
         <form method="post" action={`${at}/approve`}><div class="row">{amount("rent", "Rent, tax included", b.rent_cents)}{amount("cleaning", "Cleaning fee", b.cleaning_cents)}{amount("security", "Security deposit", b.security_cents)}{amount("deposit", "Reservation deposit", b.deposit_cents)}</div>
           {p.askOverride && <label class="tick"><input type="checkbox" name="override" value="1" />I checked the calendar on that site myself. These dates are free.</label>}
-          <p>Approving checks your connected calendars, holds the dates for {plural(s.hold_days, "day")} and writes the guest an email with the agreement link.</p><div class="acts"><button>Approve and hold dates</button></div></form></>}
+          {p.flags.length > 0 && <label class="tick"><input type="checkbox" name="allow_guest" value="1" />I've read the do-not-rent warning and want to host this guest anyway.</label>}
+          <p>Approving checks your connected calendars, holds the dates for {plural(s.hold_days, "day")} and writes the guest an email with the contract to sign.</p><div class="acts"><button>Approve and hold dates</button></div></form></>}
       {b.status === "requested" && <Act to={`${at}/decline`} cls="danger">Decline</Act>}
       {live && <><h2>Paperwork</h2><p>{b.signed_at ? `Signed by ${b.signed_name} on ${longDate(b.signed_at)}. ` : "Not signed yet. "}<a href={`/stay/${b.token}`}>Open the guest's page and agreement</a></p>
+        {b.status === "approved" && <p>To send the contract yourself, copy this private link into your own email:<br /><code>{p.link}</code></p>}
         {b.registered_guests && <p>Staying: {b.registered_guests.split("\n").join(", ")}</p>}
         <div class="acts">{b.status === "signed" && !b.owner_signed_at && <Act to={`${at}/countersign`}>Countersign as {s.owner_name}</Act>}
           {b.id_checked ? <span class="tag confirmed">ID checked</span> : <Act to={`${at}/id-checked`} cls="quiet">I've checked their ID</Act>}</div></>}
@@ -92,11 +95,11 @@ export const Inbox = (p: { flash: Flash; all: boolean; ready: boolean; vrbo: boo
   </Owner>
 );
 
-export const Email = ({ m, ...p }: { flash: Flash; m: Message; advice: string; draft: string; sending: boolean }) => {
+export const Email = ({ m, ...p }: { flash: Flash; m: Message; advice: string; draft: string; sending: boolean; flags: Flagged[] }) => {
   const ch = platformOf(m.from_addr);
   return <Owner tab="inbox" flash={p.flash}><h1>{m.subject || "No subject"}</h1>
     <p><span class={`tag ${m.category}`}>{CATEGORIES[m.category]}</span> {m.from_name} &lt;{m.from_addr}&gt;, {longDate(m.date)}{m.reservation_id && `, reservation ${m.reservation_id}`}{m.booking_id && <>, <a href={`/owner/bookings/${m.booking_id}`}>open booking</a></>}</p>
-    {!m.verified && <p class="note warn">Gmail didn't confirm this sender. Check the address before you act on it.</p>}{p.advice && <p class="note">{p.advice}</p>}
+    {!m.verified && <p class="note warn">Gmail didn't confirm this sender. Check the address before you act on it.</p>}{p.advice && <p class="note">{p.advice}</p>}<FlagNote flags={p.flags} />
     <div class="mailbody">{m.body}</div>
     {ch ? <p class="gap">Answer this one on {LABEL[ch]}, so the conversation stays with the reservation.</p>
       : <><h2>Reply</h2><form method="post" action={`/owner/inbox/${m.id}/reply`}><label>To {m.from_addr}<textarea name="body" rows={11} maxlength={10000}>{p.draft}</textarea></label><button>{p.sending ? "Send reply" : "Save reply to outbox"}</button></form></>}

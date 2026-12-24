@@ -5,6 +5,7 @@ import { HTTPException } from "hono/http-exception";
 import type { Child } from "hono/jsx";
 import * as book from "./bookings";
 import { CHANNELS, conflicts, exportIcs, isFree, LABEL, occupied, snapshot, syncAll, taken, type Channel, type Snapshot } from "./calendar";
+import * as crm from "./guests";
 import * as mail from "./mail";
 import { NEEDS_YOU } from "./mail/sort";
 import { P } from "./property";
@@ -12,6 +13,7 @@ import { loadSettings, missing, saveSettings, type Settings } from "./settings";
 import { addDays, cents, day, daysBetween, inHours, longDate, money, now, Problem, ranges, same, sha256, today, type Env } from "./util";
 import { Login, Notice, type Cell, type Flash } from "./views/layout";
 import * as own from "./views/owner";
+import { GuestPage, Guests, ImportPage, NewBooking } from "./views/guests";
 import { Home, Stay, type Form, type Month } from "./views/public";
 
 type C = Context<{ Bindings: Env }>;
@@ -104,15 +106,20 @@ async function tellOwner(c: C, subject: string, body: string, bookingId: number)
   if (c.env.GMAIL_ADDRESS) await mail.queue(c.env, { to: c.env.GMAIL_ADDRESS, subject, body, bookingId });
 }
 
+/** Who wants to stay and when, from either booking form. */
+function readAsk(f: Form): book.Ask {
+  const name = crm.oneLine(f.name, 120), email = (f.email ?? "").trim();
+  if (!name.includes(" ")) throw new Problem("Enter the full legal name. It goes in the agreement.");
+  if (!crm.isEmail(email)) throw new Problem("Check the email address.");
+  return { name, email, phone: (f.phone ?? "").trim().slice(0, 40), arrival: day(f.arrival ?? "", "Arrival"), departure: day(f.departure ?? "", "Departure"),
+    adults: Number(f.adults), children: Number(f.children), pets: (f.pets ?? "").trim().slice(0, 200), message: (f.message ?? "").trim().slice(0, 3000), marketing_ok: f.marketing_ok === "1" };
+}
+
 app.post("/request", async (c) => {
   const f = await fields(c), s = await loadSettings(c.env.DB);
   try {
     if (missing(s).length || f.website) throw new Problem("Online requests aren't open yet. Please email us instead."); // 'website' is hidden; only bots fill it in
-    const name = (f.name ?? "").trim().replace(/\s+/g, " ").slice(0, 120), email = (f.email ?? "").trim();
-    if (!name.includes(" ")) throw new Problem("Enter your full legal name. It goes in the agreement.");
-    if (email.length > 200 || !/^[^@\s<>",;:\\()\[\]]+@[^@\s<>",;:\\()\[\]]+\.[a-z0-9-]{2,}$/i.test(email)) throw new Problem("Check your email address.");
-    const ask = { name, email, phone: (f.phone ?? "").trim().slice(0, 40), arrival: day(f.arrival ?? "", "Arrival"), departure: day(f.departure ?? "", "Departure"),
-      adults: Number(f.adults), children: Number(f.children), pets: (f.pets ?? "").trim().slice(0, 200), message: (f.message ?? "").trim().slice(0, 3000), marketing_ok: f.marketing_ok === "1" };
+    const ask = readAsk(f);
     await limit(c.env.DB, `request:${ip(c)}`, 5, 1);
     const b = await book.request(c.env.DB, s, ask);
     await tellOwner(c, `Booking request: ${b.name}, ${b.arrival} to ${b.departure}`,
@@ -193,6 +200,27 @@ app.get("/owner/bookings", async (c) => {
   return html(c, <own.Bookings flash={takeFlash(c)} rows={results} />);
 });
 
+async function newBooking(c: C, form: Form, error?: string) {
+  const s = await loadSettings(c.env.DB), flags = await crm.flagged(c.env.DB, { name: form.name ?? "", email: form.email ?? "", phone: form.phone ?? "" });
+  return html(c, <NewBooking form={form} flags={flags} most={s.max_overnight} error={error} />, error ? 400 : 200);
+}
+app.get("/owner/bookings/new", async (c) => {
+  const g = await c.env.DB.prepare("SELECT * FROM guests WHERE id=?").bind(Number(c.req.query("guest")) || 0).first<crm.Guest>();
+  return newBooking(c, g ? { guest: String(g.id), name: g.name, email: g.email, phone: g.phone } : {});
+});
+app.post("/owner/bookings/new", async (c) => {
+  const db = c.env.DB, f = await fields(c);
+  try {
+    const guest_id = await db.prepare("SELECT id FROM guests WHERE id=?").bind(Number(f.guest) || 0).first<number>("id");
+    const b = await book.request(db, await loadSettings(db), readAsk(f), { guest_id });
+    flash(c, "Check the amounts below. Approving holds the dates and gets the contract ready.");
+    return c.redirect(`/owner/bookings/${b.id}`, 303);
+  } catch (e) {
+    if (e instanceof Problem) return newBooking(c, f, e.message);
+    throw e;
+  }
+});
+
 const id = (c: C) => { const n = Number(c.req.param("id")); if (!Number.isSafeInteger(n) || n < 1) throw new HTTPException(404, { message: "Not found." }); return n; };
 async function bookingPage(c: C, error?: string, askOverride = false, form?: Form) {
   const db = c.env.DB, n = id(c), [s, snap] = await Promise.all([loadSettings(db), snapshot(db)]);
@@ -202,7 +230,7 @@ async function bookingPage(c: C, error?: string, askOverride = false, form?: For
     db.prepare("SELECT * FROM payments WHERE booking_id=? ORDER BY received_on, id").bind(n), db.prepare("SELECT * FROM audit WHERE booking_id=? ORDER BY id").bind(n),
     db.prepare("SELECT * FROM messages WHERE booking_id=? ORDER BY date DESC").bind(n), db.prepare("SELECT * FROM outbox WHERE booking_id=? AND to_addr=? ORDER BY id DESC").bind(n, b.email)]);
   const payments = pay!.results as own.BookingData["payments"], got = payments.reduce((t, x) => t + x.cents, 0);
-  return html(c, <own.BookingPage s={s} b={b} paid={got} refund={book.refundDue(b, got)} free={isFree(snap, b.arrival, b.departure, n)} flash={takeFlash(c)} error={error} askOverride={askOverride} form={form}
+  return html(c, <own.BookingPage s={s} b={b} paid={got} refund={book.refundDue(b, got)} free={isFree(snap, b.arrival, b.departure, n)} flash={takeFlash(c)} error={error} askOverride={askOverride} form={form} link={`${origin(c)}/stay/${b.token}`} flags={["requested", "expired"].includes(b.status) ? await crm.flagged(db, b) : []}
     payments={payments} audit={audit!.results as own.BookingData["audit"]} messages={messages!.results as mail.Message[]} outbox={outbox!.results as mail.Outgoing[]} />, error ? 400 : 200);
 }
 app.get("/owner/bookings/:id", (c) => bookingPage(c));
@@ -227,8 +255,9 @@ app.post("/owner/bookings/:id/:action", async (c) => {
       case "approve": {
         const m = { rent: cents(f.rent ?? "", "Rent"), cleaning: cents(f.cleaning ?? "", "Cleaning fee"), security: cents(f.security ?? "", "Security deposit"), deposit: cents(f.deposit ?? "", "Reservation deposit") };
         if (missing(s).length) throw new Problem(`Finish Settings first: ${missing(s).join(", ")}.`);
+        if (!f.allow_guest && (await crm.flagged(db, await book.getBooking(db, n))).length) throw new Problem("You marked this guest as do not rent. To host them anyway, tick the box below.");
         stale = await syncAll(db, s);
-        await book.approve(db, s, n, m, stale.map((x) => LABEL[x]), Boolean(f.override));
+        await crm.attach(db, await book.approve(db, s, n, m, stale.map((x) => LABEL[x]), Boolean(f.override)));
         await writeGuest(c, s, n, "approved");
         flash(c, "Dates held. If you list on Airbnb or VRBO, refresh the calendar there now to block them sooner.");
         break;
@@ -250,6 +279,50 @@ app.post("/owner/bookings/:id/:action", async (c) => {
     throw e;
   }
   return c.redirect(`/owner/bookings/${n}`, 303);
+});
+
+app.get("/owner/guests", async (c) => {
+  const q = c.req.query("q") ?? "", show = (c.req.query("show") ?? "all") as crm.Show;
+  if (!Object.hasOwn(crm.SHOW, show)) return c.notFound();
+  return html(c, <Guests flash={takeFlash(c)} q={q} show={show} rows={await crm.list(c.env.DB, show, q)} />);
+});
+const download = (c: C, name: string, text: string) => c.body("\uFEFF" + text, 200, { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${name}"` });
+app.get("/owner/guests/export.csv", async (c) => download(c, "guests.csv", await crm.exportCsv(c.env.DB)));
+app.get("/owner/guests/mailing.csv", async (c) => download(c, "mailing-list.csv", await crm.mailingCsv(c.env.DB)));
+app.get("/owner/guests/import", (c) => html(c, <ImportPage />));
+app.post("/owner/guests/import", async (c) => {
+  try {
+    const file = (await c.req.parseBody()).file;
+    if (!(file instanceof File) || !file.size) throw new Problem("Choose a CSV file.");
+    if (file.size > 1e6) throw new Problem("That file is over 1 MB. Split it and import the parts.");
+    return html(c, <ImportPage done={await crm.importCsv(c.env.DB, await file.text())} />);
+  } catch (e) {
+    if (e instanceof Problem) return html(c, <ImportPage error={e.message} />, 400);
+    throw e;
+  }
+});
+async function guestPage(c: C, n: number | null, error?: string, form?: Form) {
+  if (!n) return html(c, <GuestPage flash={null} g={null} stays={[]} bookings={[]} error={error} form={form} />, error ? 400 : 200);
+  const [g, stays, bookings] = await c.env.DB.batch([c.env.DB.prepare("SELECT * FROM guests WHERE id=?").bind(n),
+    c.env.DB.prepare("SELECT * FROM stays WHERE guest_id=? ORDER BY arrival DESC").bind(n), c.env.DB.prepare("SELECT * FROM bookings WHERE guest_id=? ORDER BY arrival DESC").bind(n)]);
+  if (!g!.results.length) throw new HTTPException(404, { message: "Guest not found." });
+  return html(c, <GuestPage flash={takeFlash(c)} g={g!.results[0] as crm.Guest} stays={stays!.results as unknown as crm.PastStay[]} bookings={bookings!.results as book.Booking[]} error={error} form={form} />, error ? 400 : 200);
+}
+app.get("/owner/guests/new", (c) => guestPage(c, null));
+app.get("/owner/guests/:id", (c) => guestPage(c, id(c)));
+app.post("/owner/guests/:id/:action?", async (c) => {
+  const db = c.env.DB, action = c.req.param("action"), n = c.req.param("id") === "new" && !action ? null : id(c), f = await fields(c);
+  try {
+    if (!action) { const saved = await crm.save(db, n, f); flash(c, "Saved."); return c.redirect(`/owner/guests/${saved}`, 303); }
+    if (action === "do-not-rent") { await crm.setDoNotRent(db, n!, true, f.reason); flash(c, "Marked as do not rent."); }
+    else if (action === "allow") { await crm.setDoNotRent(db, n!, false); flash(c, "This guest can book again."); }
+    else if (action === "remove" && f.sure) { await crm.remove(db, n!); flash(c, "Guest deleted."); return c.redirect("/owner/guests", 303); }
+    else return c.notFound();
+  } catch (e) {
+    if (e instanceof Problem) return guestPage(c, n, e.message, f);
+    throw e;
+  }
+  return c.redirect(`/owner/guests/${n}`, 303);
 });
 
 app.get("/owner/calendar", async (c) => {
@@ -296,7 +369,7 @@ async function message(c: C) {
 }
 app.get("/owner/inbox/:id", async (c) => {
   const [m, s, snap] = await Promise.all([message(c), loadSettings(c.env.DB), snapshot(c.env.DB)]);
-  return html(c, <own.Email flash={takeFlash(c)} m={m} advice={mail.advice(s, snap, m)} draft={mail.draftReply(s, snap, m, origin(c))} sending={mail.sendingOn(c.env)} />);
+  return html(c, <own.Email flash={takeFlash(c)} m={m} advice={mail.advice(s, snap, m)} draft={mail.draftReply(s, snap, m, origin(c))} sending={mail.sendingOn(c.env)} flags={await crm.flagged(c.env.DB, { name: m.from_name, email: m.from_addr, phone: "" })} />);
 });
 app.post("/owner/inbox/:id/done", async (c) => { await c.env.DB.prepare("UPDATE messages SET handled=1 WHERE id=?").bind(id(c)).run(); return c.redirect("/owner/inbox", 303); });
 app.post("/owner/inbox/:id/reply", async (c) => {
