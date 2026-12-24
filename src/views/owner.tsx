@@ -18,8 +18,8 @@ export const Dashboard = (p: { flash: Flash; missing: string[]; clashes: { who: 
   <Owner tab="home" flash={p.flash}><h1>Today</h1>
     {p.clashes.map((c) => <p class="note bad" role="alert"><strong>Double booking:</strong> {c.who} both have {longDate(c.start)} to {longDate(c.end)}. Contact one of the guests now.</p>)}
     {p.missing.length > 0 && <p class="note warn">The public site isn't taking requests yet. Still needed in <a href="/owner/settings">Settings</a>: {p.missing.join(", ")}.</p>}
-    {p.feeds.map((f) => !f.set ? <p class="note warn">{LABEL[f.name]} isn't connected, so its bookings can't be seen here. <a href="/owner/calendar">Connect it</a>.</p>
-      : f.stale ? <p class="note bad">{LABEL[f.name]} hasn't refreshed in over two hours{f.error && ` (${f.error})`}. New bookings there may be missing.</p> : null)}
+    {!p.feeds.some((f) => f.set) && <p class="note warn">No outside calendar is connected, so bookings on Airbnb or VRBO can't be seen here. <a href="/owner/calendar">Connect one</a>.</p>}
+    {p.feeds.map((f) => f.set && f.stale ? <p class="note bad">{LABEL[f.name]} hasn't refreshed in over two hours{f.error && ` (${f.error})`}. New bookings there may be missing.</p> : null)}
     <div class="two"><div><h2>Needs you</h2>
       {p.todo.length ? <table class="list">{p.todo.map((b) => <tr><td><a href={`/owner/bookings/${b.id}`}>{b.name}</a></td><td>{shortDate(b.arrival)} to {shortDate(b.departure)}</td><td><span class={`tag ${b.status}`}>{STATUS[b.status]}</span></td></tr>)}</table> : <p>No bookings are waiting for you.</p>}
       <p>{p.emails ? <a href="/owner/inbox">{plural(p.emails, "email")} to look at</a> : "No emails need you."}{p.waiting > 0 && <><br /><a href="/owner/outbox">{plural(p.waiting, "message")} not sent yet</a></>}</p></div>
@@ -49,7 +49,7 @@ export const BookingPage = ({ s, b, ...p }: BookingData) => {
       {["requested", "expired"].includes(b.status) && <><h2>Approve</h2>{!p.free && <p class="note bad">Some of these nights are taken on the calendar.</p>}
         <form method="post" action={`${at}/approve`}><div class="row">{amount("rent", "Rent, tax included", b.rent_cents)}{amount("cleaning", "Cleaning fee", b.cleaning_cents)}{amount("security", "Security deposit", b.security_cents)}{amount("deposit", "Reservation deposit", b.deposit_cents)}</div>
           {p.askOverride && <label class="tick"><input type="checkbox" name="override" value="1" />I checked the calendar on that site myself. These dates are free.</label>}
-          <p>Approving checks Airbnb and VRBO, holds the dates for {plural(s.hold_days, "day")} and writes the guest an email with the agreement link.</p><div class="acts"><button>Approve and hold dates</button></div></form></>}
+          <p>Approving checks your connected calendars, holds the dates for {plural(s.hold_days, "day")} and writes the guest an email with the agreement link.</p><div class="acts"><button>Approve and hold dates</button></div></form></>}
       {b.status === "requested" && <Act to={`${at}/decline`} cls="danger">Decline</Act>}
       {live && <><h2>Paperwork</h2><p>{b.signed_at ? `Signed by ${b.signed_name} on ${longDate(b.signed_at)}. ` : "Not signed yet. "}<a href={`/stay/${b.token}`}>Open the guest's page and agreement</a></p>
         {b.registered_guests && <p>Staying: {b.registered_guests.split("\n").join(", ")}</p>}

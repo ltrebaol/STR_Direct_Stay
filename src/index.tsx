@@ -230,7 +230,7 @@ app.post("/owner/bookings/:id/:action", async (c) => {
         stale = await syncAll(db, s);
         await book.approve(db, s, n, m, stale.map((x) => LABEL[x]), Boolean(f.override));
         await writeGuest(c, s, n, "approved");
-        flash(c, "Dates held. Press refresh on the Airbnb and VRBO calendars now to block them there sooner.");
+        flash(c, "Dates held. If you list on Airbnb or VRBO, refresh the calendar there now to block them sooner.");
         break;
       }
       case "decline": await book.close(db, n, "declined"); await writeGuest(c, s, n, "declined"); flash(c, "Request declined."); break;
