@@ -17,7 +17,7 @@ export const FIELDS = {
   max_vehicles: ["Maximum vehicles", "int", "4", "Agreement"],
   min_age: ["Minimum age of primary guest", "int", "25", "Agreement"],
   late_checkout_per_hour: ["Late checkout charge per hour, dollars", "int", "100", "Agreement"],
-  seasons: ["Seasons, peak first: name, first day, last day, nightly dollars, minimum nights", "seasons",
+  seasons: ["Seasons, peak first: name, first day, last day, nightly dollars, minimum nights, and if it differs the Friday and Saturday price", "seasons",
     "Summer, 06-15, 09-07, 300, 3\nRest of year, 01-01, 12-31, 200, 2", "Rates"],
   cleaning_dollars: ["Cleaning fee, dollars", "int", "150", "Rates"],
   security_dollars: ["Refundable security deposit, dollars", "int", "0", "Rates"],
@@ -33,7 +33,7 @@ type NumKey = "tax_rate_percent" | "max_overnight" | "max_persons" | "max_vehicl
   | "cleaning_dollars" | "security_dollars" | "deposit_percent" | "balance_days" | "hold_days";
 export type Settings = Record<Exclude<Key, NumKey | "seasons">, string> & Record<NumKey, number> &
   { seasons: Season[]; seasons_text: string; feed_token: string };
-export interface Season { name: string; start: string; end: string; rate: number; min_nights: number }
+export interface Season { name: string; start: string; end: string; rate: number; min_nights: number; weekend: number }
 
 const HOSTS: Record<string, RegExp> = { airbnb_url: /(^|\.)airbnb\.[a-z.]{2,6}$/, vrbo_url: /(^|\.)(vrbo|homeaway)\.com$/ };
 
@@ -43,11 +43,17 @@ export function seasonFor(seasons: Season[], d: Day): Season | undefined {
   return seasons.find((s) => s.start <= s.end ? s.start <= k && k <= s.end : k >= s.start || k <= s.end);
 }
 
+/** Price of the night that starts on this day. Friday and Saturday nights are the weekend. */
+export function nightlyRate(seasons: Season[], d: Day): number {
+  const s = seasonFor(seasons, d)!;
+  return [5, 6].includes(new Date(d).getUTCDay()) ? s.weekend : s.rate;
+}
+
 export function parseSeasons(text: string): Season[] {
   const out = text.split("\n").map((l) => l.trim()).filter(Boolean).map((line) => {
-    const m = /^([^,]+),\s*((?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])),\s*((?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])),\s*([1-9]\d{0,5}),\s*([1-9]\d?)$/.exec(line);
-    if (!m) throw new Problem(`Season line not understood: "${line}". Write it like: Summer, 06-15, 09-07, 500, 3`);
-    return { name: m[1]!, start: m[2]!, end: m[3]!, rate: Number(m[4]), min_nights: Number(m[5]) };
+    const m = /^([^,]+),\s*((?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])),\s*((?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])),\s*([1-9]\d{0,5}),\s*([1-9]\d?)(?:,\s*([1-9]\d{0,5}))?$/.exec(line);
+    if (!m) throw new Problem(`Season line not understood: "${line}". Write it like: Summer, 06-15, 09-07, 500, 3 or, with a weekend price, Summer, 06-15, 09-07, 500, 3, 600`);
+    return { name: m[1]!, start: m[2]!, end: m[3]!, rate: Number(m[4]), min_nights: Number(m[5]), weekend: Number(m[6] ?? m[4]) };
   });
   // Every day needs a rate, or a stay could be priced at nothing.
   for (let d = "2028-01-01"; d < "2029-01-01"; d = addDays(d, 1))

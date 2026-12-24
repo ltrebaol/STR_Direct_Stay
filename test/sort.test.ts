@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { parseIcs } from "../src/calendar";
 import { classify, findDates, htmlToText, reservationId } from "../src/mail/sort";
-import { clean, parseSeasons, seasonFor } from "../src/settings";
+import { clean, nightlyRate, parseSeasons, seasonFor } from "../src/settings";
 import { cents, isDay } from "../src/util";
 
 test.each([
@@ -49,6 +49,13 @@ test("settings are checked", () => {
   expect(() => parseSeasons("Summer, 06-01, 08-31, 500, 3")).toThrow(/No season covers/);
   const s = parseSeasons("Winter, 11-01, 04-14, 300, 2\nRest, 01-01, 12-31, 400, 2");
   expect(["2027-04-14", "2027-04-15", "2027-12-31"].map((d) => seasonFor(s, d)!.rate)).toEqual([300, 400, 300]);
+});
+
+test("weekend prices cover Friday and Saturday nights", () => {
+  const s = parseSeasons("Winter, 11-01, 04-14, 300, 2, 450\nRest, 01-01, 12-31, 400, 2");
+  // 2027-01-07 is a Thursday; 2027-07-09 is a Friday in a season without a weekend price.
+  expect(["2027-01-07", "2027-01-08", "2027-01-09", "2027-01-10", "2027-07-09"].map((d) => nightlyRate(s, d))).toEqual([300, 450, 450, 300, 400]);
+  expect(() => parseSeasons("All, 01-01, 12-31, 400, 2, 0")).toThrow(/not understood/);
 });
 
 test("small parsers", () => {

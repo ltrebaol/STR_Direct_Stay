@@ -1,7 +1,7 @@
 /** Booking life cycle: requested -> approved (dates held) -> signed -> confirmed. */
 import { HOLDING, isFree, snapshot } from "./calendar";
 import { P } from "./property";
-import { seasonFor, type Settings } from "./settings";
+import { nightlyRate, seasonFor, type Settings } from "./settings";
 import { addDays, daysBetween, esc, inHours, longDate, money, nights, now, Problem, sha256, today, token, type Day } from "./util";
 
 export type Status = "requested" | "approved" | "signed" | "confirmed" | "declined" | "cancelled" | "expired";
@@ -20,7 +20,7 @@ export function quote(s: Settings, a: Day, d: Day) {
   if (n > 60) throw new Problem("Please contact us about stays longer than 60 nights.");
   const need = seasonFor(s.seasons, a)!.min_nights;
   if (n < need) throw new Problem(`The minimum stay for those dates is ${need} nights.`);
-  const rent = nights(a, d).reduce((t, x) => t + seasonFor(s.seasons, x)!.rate * 100, 0), cleaning = s.cleaning_dollars * 100;
+  const rent = nights(a, d).reduce((t, x) => t + nightlyRate(s.seasons, x) * 100, 0), cleaning = s.cleaning_dollars * 100;
   return { nights: n, rent, cleaning, total: rent + cleaning };
 }
 
