@@ -1,0 +1,37 @@
+# Copy this folder, make it yours, and point PROPERTY_DIR at the copy.
+name = "Example Cottage"
+place = "Your town, your state"
+headline = "A small cottage near the water"
+intro = "Replace this with two sentences a guest would want to read first."
+license_label = "Rental license number"
+license_required = false      # true keeps requests off until a number is saved
+tax_name = "lodging tax"
+timezone = "America/New_York"
+checkin = "4:00 PM"
+checkout = "10:00 AM"
+facts = ["2 bedrooms, 1 bathroom", "Sleeps 4"]
+rules = ["Quiet hours are 10:00 PM to 8:00 AM", "No smoking indoors"]
+
+# hero = "front.jpg"          # files go in photos/
+# [[sections]]
+# title = "The porch"
+# text = "What it is like to sit there."
+# photo = "porch.jpg"
+# [[gallery]]
+# photo = "kitchen.jpg"
+# caption = "Kitchen"
+
+# [theme]                     # optional colors: pine is buttons, lake is links and chosen dates
+# pine = "#24483c"
+# lake = "#2d6a8a"
+
+# Must match the cancellation terms in agreement.md.
+[[cancellation]]
+days = 30
+refund_percent = 100
+[[cancellation]]
+days = 7
+refund_percent = 50
+
+[settings]                    # starting values; edit on the Settings page later
+max_overnight = 4

@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.wrangler/
+.dev.vars
+/property/
+public/photos/
+public/theme.css
+src/generated/

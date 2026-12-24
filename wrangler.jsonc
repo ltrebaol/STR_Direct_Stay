@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "direct-stay",
+  "main": "src/index.tsx",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "public" },
+  // No database_id: wrangler creates the database on the first deploy and links it.
+  "d1_databases": [{ "binding": "DB", "database_name": "direct-stay", "migrations_dir": "migrations" }],
+  "triggers": { "crons": ["*/15 * * * *"] },
+  "observability": { "enabled": true },
+  "vars": {
+    "GMAIL_ADDRESS": "",
+    // Messages wait in the outbox until this is "true".
+    "SEND_EMAIL": "false"
+  }
+  // Secrets: ADMIN_PASSWORD, GMAIL_APP_PASSWORD. See README.
+}

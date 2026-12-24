@@ -1,0 +1,65 @@
+# Direct Stay
+
+Take bookings for your own vacation rental on your own website, and keep the calendar in step with Airbnb and VRBO. It runs in your own Cloudflare account. One house, one owner.
+
+A free tool from [Loomforth](https://loomforth.ai). MIT license.
+
+## What it does
+
+- **Public site.** Photos, open dates, prices and a request form.
+- **Bookings.** You approve a request, the guest signs your agreement online, you countersign and record the deposit, and the booking is confirmed. Approving holds the dates. Holds that nobody pays for end on their own.
+- **Calendars.** It reads your Airbnb and VRBO calendar links every 15 minutes and gives each site a link back. It checks both again before you approve, and warns you about double bookings.
+- **Gmail.** It reads the house inbox without marking anything read, sorts booking emails from inquiries, and drafts a reply with the price when the dates are free.
+- **Lodging tax.** Totals by month for direct stays.
+
+## What it doesn't do
+
+- **Take cards.** You record checks and transfers by hand.
+- **Sync instantly.** Airbnb says it checks calendar links about every 3 hours. A stay booked in that gap can still collide, so press refresh on both sites after you approve one.
+- **Use Airbnb's or VRBO's private APIs.** It can't change prices there or answer their messages.
+- **Act on email.** Emails are sorted and flagged. They never change a booking or the calendar.
+- **Give legal or tax advice.** The sample agreement is a placeholder.
+
+## Put it live
+
+You need a Cloudflare account and Node 22 or later.
+
+1. Copy `example-property` to `property` and edit `property.toml`, `agreement.md` and `photos/`. Git ignores `property`. To keep it in its own private repository, put it anywhere and set `PROPERTY_DIR`.
+2. Deploy. The first run creates the database and writes its id into `wrangler.jsonc`.
+   ```
+   npm install
+   npx wrangler login
+   npm run deploy
+   npx wrangler secret put ADMIN_PASSWORD
+   ```
+   Use at least 12 characters. The site stays closed until this is set.
+3. Open `/owner`, sign in and fill in **Settings**. Requests open once the required settings are there.
+4. Paste your Airbnb and VRBO calendar links into **Settings**. Then copy the links on the **Calendar** page into each site. Each site has its own link; don't swap them.
+5. To use your own domain, add it in Cloudflare under the Worker's **Settings > Domains & Routes**. If you switch domains later, give both sites the new calendar links.
+
+Cloudflare's free plan allows 10 ms of processing per request, which long emails may exceed. If the logs show CPU limit errors, use the paid Workers plan.
+
+### Connect Gmail
+
+1. Turn on 2-Step Verification for the house account and create an [app password](https://support.google.com/accounts/answer/185833). Google recommends its own sign-in over app passwords, and an app password opens the whole mailbox, so use an account that holds only house mail.
+2. Set `GMAIL_ADDRESS` in `wrangler.jsonc`, run `npx wrangler secret put GMAIL_APP_PASSWORD`, and deploy.
+3. Messages wait in the **Outbox** until you set `SEND_EMAIL` to `"true"`. After that, approving, confirming, declining or cancelling a booking emails the guest right away.
+
+## Work on it
+
+```
+cp .dev.vars.example .dev.vars
+npm install
+npm run dev      # http://localhost:8787
+npm test         # runs the built Worker in Cloudflare's local runtime
+```
+
+| Where | What |
+|---|---|
+| `src/calendar.ts` | Calendar sync, and why it ignores echoes |
+| `src/bookings.ts` | Booking rules, holds, signing, refunds |
+| `src/mail/` | Gmail reading, sorting and sending |
+| `src/views/` | Pages |
+| `scripts/build-property.mjs` | Turns the property folder into code |
+
+A new calendar source, such as a booking webhook, only needs to write events to the `channels` table.

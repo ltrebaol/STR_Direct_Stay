@@ -1,0 +1,4 @@
+ADMIN_PASSWORD="at least twelve characters"
+GMAIL_ADDRESS=""
+GMAIL_APP_PASSWORD=""
+SEND_EMAIL="false"
